@@ -202,6 +202,17 @@ const TOOLS = [
     handler: async ({ eventId, code }) => client.saveGlobalEvent(eventId, code),
   },
   {
+    name: 'fluig_globalevent_delete',
+    description: '⚠️ ESCRITA/DESTRUTIVO e IRREVERSÍVEL. Apaga UM evento global pelo id (eventId); os demais eventos não são afetados. '
+      + 'Sem confirm=true devolve o DRY-RUN: o evento que seria apagado, com o código, sem apagar nada. '
+      + 'Com confirm=true apaga e devolve o código apagado (eventoApagado), para restaurar com fluig_globalevent_save.',
+    inputSchema: S({
+      eventId: str('id do evento global a apagar'),
+      confirm: { type: 'boolean', description: 'true apaga de verdade; sem isso devolve o dry-run' },
+    }, ['eventId']),
+    handler: async ({ eventId, confirm }) => client.deleteGlobalEvent(eventId, { confirm: confirm === true }),
+  },
+  {
     name: 'fluig_workflow_check',
     description: 'Verifica se o FluiggersWidget está instalado (necessário p/ eventos de processo via API).',
     inputSchema: S(),
@@ -318,7 +329,7 @@ const TOOLS = [
   },
   {
     name: 'fluig_rm_query',
-    description: 'Consulta o RM (Corpore) pelo padrão MIP: ds_generic_rm_sql + sentença homologada WS.###. '
+    description: 'Consulta o RM (Corpore) via ds_generic_rm_sql + sentença homologada WS.###. '
       + 'READ-ONLY DE VERDADE: chama o dataset direto pelo dataset-handle/search, sem gravar nada no '
       + 'servidor. É o caminho preferido para ler o RM — use no lugar de fluig_rm_db_query sempre que '
       + 'houver sentença. Informe os campos esperados.',
@@ -624,7 +635,7 @@ const TOOLS = [
     handler: async ({ path, body, form }) => client.restPost(path, body, !!form),
   },
 
-  // ─── API interna do Painel de Controle (mapeada em 15/09/2026) ────────────────
+  // ─── API interna do Painel de Controle ────────────────
   // Rotas que as telas /portal/p/1/wcmdatasetpage e /pagejobscheduler usam.
   // Não documentadas pela TOTVS; podem mudar entre versões do Fluig.
   {
@@ -1177,7 +1188,7 @@ const TOOLS = [
   {
     name: 'fluig_rm_dataserver_schema',
     description: 'Contrato (schema) de um DataServer do RM — leia ANTES de tentar gravar no ERP. '
-      + 'Roda via ServiceManager → wsDataServer.getSchema, o padrão MIP. '
+      + 'Roda via ServiceManager → wsDataServer.getSchema, o padrão de datasets customizados. '
       + '⚠️ Grava um dataset para executar; em env="prod" exige confirm=true.',
     inputSchema: S({
       dataServerName: str('ex: FinLanBaixaData, RhuPessoaData'),
@@ -1303,7 +1314,7 @@ for (const t of TOOLS) {
  */
 const TOOLS_ESCRITA = new Set([
   'fluig_dataset_save', 'fluig_dataset_delete', 'fluig_dataset_enable', 'fluig_dataset_state_set',
-  'fluig_dataset_restore', 'fluig_form_save', 'fluig_form_create', 'fluig_globalevent_save',
+  'fluig_dataset_restore', 'fluig_form_save', 'fluig_form_create', 'fluig_globalevent_save', 'fluig_globalevent_delete',
   'fluig_process_start', 'fluig_process_move', 'fluig_process_move_rest', 'fluig_process_take',
   'fluig_process_cancel', 'fluig_process_import_xml', 'fluig_process_event_set',
   'fluig_process_event_set_xml', 'fluig_process_diagram_set', 'fluig_process_version_release',
@@ -1341,6 +1352,9 @@ Ambiente (nenhum tem default — veja .env.example):
                     fluig_flow_generate, fluig_flow_regenerate e fluig_flow_import continuam visíveis e gravam em disco
                     apenas com caminho explícito (projeto/processo), sem sobrescrever sem pedir.
   FLUIG_PASS_CMD    comando que imprime a senha (cofre do sistema); vale a primeira linha.
+  FLUIG_COOKIE_CMD  comando que imprime o cookie de sessão (MFA ou SSO): sem senha e sem login.do.
+  FLUIG_COOKIE_TIMEOUT_MS  espera máxima desse comando, em ms (padrão 120000: tempo para aprovar o MFA).
+  FLUIG_READONLY=1  expõe SOMENTE as ferramentas que não alteram o servidor.
   FLUIG_SAIDA_DIR   base dos caminhos relativos de destino e do arquivo que sobe ao Fluig
                     (caminhoLocal, zipPath, xmlPath, svgPath). Padrão: ~/fluig-mcp-saida.
 
@@ -1383,8 +1397,9 @@ if (!configurados.length) {
   console.error(
     'fluig-mcp: nenhum ambiente configurado. Defina FLUIG_HOST/FLUIG_USER/FLUIG_PASS '
     + '(homologação) e/ou FLUIG_HOST_PROD/FLUIG_USER_PROD/FLUIG_PASS_PROD (produção); no lugar '
-    + 'da senha, FLUIG_PASS_CMD/FLUIG_PASS_CMD_PROD lê de um comando (cofre do sistema). '
-    + 'Veja .env.example. Rode --list para inspecionar as ferramentas sem credencial.',
+    + 'da senha, FLUIG_PASS_CMD/FLUIG_PASS_CMD_PROD lê de um comando (cofre do sistema); com MFA ou SSO, '
+    + 'FLUIG_COOKIE_CMD/FLUIG_COOKIE_CMD_PROD. Veja .env.example. Rode --list para inspecionar as '
+    + 'ferramentas sem credencial.',
   );
   process.exit(1);
 }

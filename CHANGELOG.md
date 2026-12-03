@@ -3,7 +3,9 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/);
 versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
-## [Não lançado]
+## [1.3.0-fork.1] — 2026-12-02
+
+Versão do fork antoniosdn/fluig-mcp, sobre a 1.3.0 do original.
 
 ### Mudado
 
@@ -55,6 +57,29 @@ versionamento [SemVer](https://semver.org/lang/pt-BR/).
   ocorrências que só mudam data, id ou número, limita o total e, com `contexto`, devolve as
   linhas vizinhas de cada ocorrência. Uma busca que voltava com 400 mil caracteres pelo
   `fluig_rest_get` passa a voltar com menos de 3 mil.
+
+## [1.3.0] — 2026-10-28
+
+### Adicionado
+
+- `fluig_version` mostra a versão do servidor Fluig (`servidorVersao`). Se o servidor não responder,
+  o diagnóstico continua e traz o motivo em `servidorVersaoErro`.
+- `fluig_globalevent_delete` exclui **um** evento global por chamada, pelo id. Sem `confirm: true` é
+  dry-run: mostra o código que seria apagado e não apaga nada. Com `confirm: true` apaga, e a resposta
+  traz o código apagado (`eventoApagado`), para restaurar com `fluig_globalevent_save`. O DELETE não é
+  repetido: se a resposta não confirmar ou a conexão cair, a ferramenta relê a lista. Evento que sumiu foi
+  apagado (sucesso com `aviso`); evento que ficou dá erro com o código na mensagem.
+- `FLUIG_COOKIE_CMD` e `FLUIG_COOKIE_CMD_PROD`: sessão só por cookie, sem senha, para tenant com MFA
+  ou SSO. Um comando imprime o cookie de sessão (`JSESSIONIDSSO` ou `jwt.token`); o cliente nunca chama
+  `login.do` e não cai para senha quando o cookie é recusado. As operações SOAP ficam indisponíveis
+  nesse modo ([detalhes no README](README.md#tenant-com-mfa-ou-sso-cookie-de-sessão)).
+- `FLUIG_COOKIE_TIMEOUT_MS`: espera máxima do comando de cookie, padrão de 120 s (tempo para aprovar o MFA).
+
+### Corrigido
+
+- Escritas de eventos globais (`fluig_globalevent_save` e `fluig_globalevent_delete`) rodam uma de cada vez.
+  Dois saves simultâneos podiam perder um ao outro, e um save que lia a lista antes de um delete podia
+  trazer de volta o evento apagado.
 
 ## [1.2.0] — 2026-10-27
 
@@ -222,6 +247,8 @@ no código.
 - `.gitignore` bloqueia `out/`, dumps e material de análise — são dados do cliente e código
   proprietário de terceiro.
 
+[1.3.0-fork.1]: https://github.com/antoniosdn/fluig-mcp/tree/v1.3.0-fork.1
+[1.3.0]: https://github.com/alucardigo/fluig-mcp/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/alucardigo/fluig-mcp/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/alucardigo/fluig-mcp/compare/e48538a...v1.1.0
 [1.0.0]: https://github.com/alucardigo/fluig-mcp/commit/e48538a
