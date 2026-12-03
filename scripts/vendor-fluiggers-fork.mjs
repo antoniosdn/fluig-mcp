@@ -11,13 +11,15 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 
-// Commit do fork (branch fix/ecm30-accesslevel-bpmnversion, PR fluiggers/fluig-vscode-extension#103) e os
+// Commit do fork (branch feat/fluxo-automatico-paralelo, sobre o a866d44 do PR fluiggers/fluig-vscode-extension#103) e os
 // hashes do build de produção dele (`npm run package`, reprodutível).
-export const COMMIT = 'a866d44';
+export const COMMIT = 'f394d27';
 const DESTINO = join(dirname(fileURLToPath(import.meta.url)), '..', 'vendor', 'fluiggers-fork');
 const ORIGEM = {
-  'dist/extension.js': 'e15e19fa638aea4322c388a95fdf277e48723e4ee63af980d7908c62e5cf013c',
-  'dist/fluig-bpmn.js': 'f8aba99cd9ce6ec3b8ab07d9101b7275394476e8c72d6ec48e1ad5f11665372c',
+  'dist/extension.js': '4983318905b740fc53990c63b8b40eab4de106264b3126c8f0fda81c674c33c1',
+  'dist/fluig-bpmn.js': 'e2ab797298433c418f159363f22ed7262206aefb2c4c109b49284893ea826398',
+  // Modelo visual que a CLI usa para criar elementos (procura em runtime/bpmn a partir do próprio diretório).
+  'runtime/bpmn/creation-template.process.gz.b64': '14ded7b88e745e70c877c6fab0ecc9c4076cb55aa80a4ae8e1ac4c025fe2e9c6',
   LICENSE: null, // conferido pelo texto (MIT, Bruno Gasparetto), não por hash
 };
 // Raízes do recorte, achadas pelo que o módulo exporta (o número do módulo muda a cada build).
@@ -107,7 +109,7 @@ try {
 const procedencia = `# Procedência do vendor \`fluiggers-fork\`
 
 Recorte do build do fork **antoniosdn/fluig-vscode-extension**, commit \`${COMMIT}\` (branch
-\`fix/ecm30-accesslevel-bpmnversion\`, PR https://github.com/fluiggers/fluig-vscode-extension/pull/103), licença MIT,
+\`feat/fluxo-automatico-paralelo\`, sobre o \`a866d44\` do PR https://github.com/fluiggers/fluig-vscode-extension/pull/103; aceita fluxo manual e automático por prazo entre os mesmos elementos), licença MIT,
 © 2020 Bruno Gasparetto (ver \`LICENSE.txt\`). Build: \`npm run package\` (webpack, modo produção), reprodutível.
 
 Usado para o ECM30 sem Java nem Fluig Studio e para a CLI \`fluig-bpmn\`. Quando a correção sair numa versão
@@ -129,12 +131,18 @@ Nenhum usa \`vscode\`. Cada módulo é o texto exato do bundle.
 ## \`fluig-bpmn.cjs\`
 
 Cópia byte a byte de \`dist/fluig-bpmn.js\`, com extensão .cjs (este pacote é ESM). Externos: só módulos \`node:\` do próprio Node.
+
+## \`runtime/bpmn/creation-template.process.gz.b64\`
+
+Cópia byte a byte do modelo visual do fork. A CLI procura \`runtime/bpmn/\` a partir do próprio diretório; sem ele,
+toda operação que cria elemento ou fluxo falha com "O catálogo visual interno para criação de elementos não foi encontrado.".
 `;
 
 const saida = {
   'LICENSE.txt': bytes.LICENSE,
   'ecm30.cjs': Buffer.from(ecm30Cjs, 'utf8'),
   'fluig-bpmn.cjs': bytes['dist/fluig-bpmn.js'],
+  'runtime/bpmn/creation-template.process.gz.b64': bytes['runtime/bpmn/creation-template.process.gz.b64'],
   'PROCEDENCIA.md': Buffer.from(procedencia, 'utf8'),
 };
 
@@ -156,7 +164,10 @@ if (conferir) {
   console.log('vendor confere com o build do fork');
 } else {
   mkdirSync(DESTINO, { recursive: true });
-  for (const [nome, conteudo] of Object.entries(saida)) writeFileSync(join(DESTINO, nome), conteudo);
+  for (const [nome, conteudo] of Object.entries(saida)) {
+    mkdirSync(dirname(join(DESTINO, nome)), { recursive: true });
+    writeFileSync(join(DESTINO, nome), conteudo);
+  }
   const hashes = Object.fromEntries(Object.entries(saida).filter(([n]) => n !== 'PROCEDENCIA.md').map(([n, c]) => [n, sha(c)]));
   console.log(JSON.stringify({ raizes, modulos: ids, hashes }, null, 2));
 }

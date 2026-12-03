@@ -3,6 +3,22 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/);
 versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
+## [Não lançado]
+
+### Corrigido
+
+- `fluig-mcp bpmn`: toda operação que cria elemento ou fluxo falhava com "O catálogo visual interno para
+  criação de elementos não foi encontrado.", porque o vendor não trazia o modelo visual da extensão. O
+  `vendor/fluiggers-fork/runtime/bpmn/creation-template.process.gz.b64` passa a ser gerado pelo
+  `scripts/vendor-fluiggers-fork.mjs` e conferido por SHA-256 junto com a CLI.
+
+### Mudado
+
+- Vendor `fluiggers-fork` no commit `f394d27` do fork (branch `feat/fluxo-automatico-paralelo`): a CLI
+  aceita um fluxo manual e um automático por prazo entre os mesmos dois elementos (`createConnection` com
+  `connection.automatic: true`), como a fila de vencimento com antecipação manual. O recorte do ECM30 não muda
+  (só o cabeçalho com o commit).
+
 ## [1.3.0-fork.1] — 2026-12-02
 
 Versão do fork antoniosdn/fluig-mcp, sobre a 1.3.0 do original.

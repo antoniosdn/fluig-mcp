@@ -11,12 +11,13 @@ import vm from 'node:vm';
 import * as nodePath from 'node:path';
 import * as nodeFs from 'node:fs';
 
-export const COMMIT_FORK = 'a866d44';
+export const COMMIT_FORK = 'f394d27';
 export const DIR_VENDOR_FORK = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'vendor', 'fluiggers-fork');
 export const HASHES_VENDOR_FORK = Object.freeze({
   'LICENSE.txt': 'b005b4fd5dd5ac763957273c72b04efc4e7eb6d657893d7f99309c8ae0a0102d',
-  'ecm30.cjs': 'b39a4fb65ea4fca8f1a229711b9da88bebe01cdb7391e03845c9bd4ab534e58f',
-  'fluig-bpmn.cjs': 'f8aba99cd9ce6ec3b8ab07d9101b7275394476e8c72d6ec48e1ad5f11665372c',
+  'ecm30.cjs': 'a3d9b55cd8631d307d894e301a2398cd4fa8a55aa88d96d08e7d6682877793eb',
+  'fluig-bpmn.cjs': 'e2ab797298433c418f159363f22ed7262206aefb2c4c109b49284893ea826398',
+  'runtime/bpmn/creation-template.process.gz.b64': '14ded7b88e745e70c877c6fab0ecc9c4076cb55aa80a4ae8e1ac4c025fe2e9c6',
 });
 export const MODULOS_ECM30 = Object.freeze('13538 45010 46377 50396 67836 69129 73024 76760'.split(' '));
 
@@ -88,5 +89,6 @@ export function carregarGeradorEcm30({ dir = DIR_VENDOR_FORK } = {}) {
 export function caminhoCliBpmn({ dir = DIR_VENDOR_FORK } = {}) {
   lerConferido(dir, 'LICENSE.txt');
   lerConferido(dir, 'fluig-bpmn.cjs');
+  lerConferido(dir, 'runtime/bpmn/creation-template.process.gz.b64');
   return join(dir, 'fluig-bpmn.cjs');
 }

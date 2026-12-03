@@ -1,7 +1,7 @@
 # Procedência do vendor `fluiggers-fork`
 
-Recorte do build do fork **antoniosdn/fluig-vscode-extension**, commit `a866d44` (branch
-`fix/ecm30-accesslevel-bpmnversion`, PR https://github.com/fluiggers/fluig-vscode-extension/pull/103), licença MIT,
+Recorte do build do fork **antoniosdn/fluig-vscode-extension**, commit `f394d27` (branch
+`feat/fluxo-automatico-paralelo`, sobre o `a866d44` do PR https://github.com/fluiggers/fluig-vscode-extension/pull/103; aceita fluxo manual e automático por prazo entre os mesmos elementos), licença MIT,
 © 2020 Bruno Gasparetto (ver `LICENSE.txt`). Build: `npm run package` (webpack, modo produção), reprodutível.
 
 Usado para o ECM30 sem Java nem Fluig Studio e para a CLI `fluig-bpmn`. Quando a correção sair numa versão
@@ -11,8 +11,8 @@ oficial da extensão, troque este vendor pelo da versão oficial.
 
 | Arquivo | SHA-256 |
 |---|---|
-| `dist/extension.js` | `e15e19fa638aea4322c388a95fdf277e48723e4ee63af980d7908c62e5cf013c` |
-| `dist/fluig-bpmn.js` | `f8aba99cd9ce6ec3b8ab07d9101b7275394476e8c72d6ec48e1ad5f11665372c` |
+| `dist/extension.js` | `4983318905b740fc53990c63b8b40eab4de106264b3126c8f0fda81c674c33c1` |
+| `dist/fluig-bpmn.js` | `e2ab797298433c418f159363f22ed7262206aefb2c4c109b49284893ea826398` |
 
 ## Recorte `ecm30.cjs`
 
@@ -23,3 +23,8 @@ Nenhum usa `vscode`. Cada módulo é o texto exato do bundle.
 ## `fluig-bpmn.cjs`
 
 Cópia byte a byte de `dist/fluig-bpmn.js`, com extensão .cjs (este pacote é ESM). Externos: só módulos `node:` do próprio Node.
+
+## `runtime/bpmn/creation-template.process.gz.b64`
+
+Cópia byte a byte do modelo visual do fork. A CLI procura `runtime/bpmn/` a partir do próprio diretório; sem ele,
+toda operação que cria elemento ou fluxo falha com "O catálogo visual interno para criação de elementos não foi encontrado.".
