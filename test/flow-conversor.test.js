@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { CONVERSORES, conferirConversor, dirCache, instalarConversor, studioParaVersao } from '../src/flow/conversor.js';
 import { montarZip } from './_zip-builder.js';
 import { ARQUIVOS, XSTREAM_FALSO, pastaPlugins, sha, tabelaFalsa } from './_conversor-falso.js';
@@ -210,8 +210,8 @@ test('studioParaVersao: as 4 combinações × 1.8.2 e 2.0', () => {
 });
 
 test('dirCache: opcoes.cache, FLUIG_MCP_CACHE, padrão', () => {
-  assert.equal(dirCache({ cache: '/x/y', env: { FLUIG_MCP_CACHE: '/z' } }), '/x/y');
-  assert.equal(dirCache({ env: { FLUIG_MCP_CACHE: '/z' } }), '/z');
+  assert.equal(dirCache({ cache: '/x/y', env: { FLUIG_MCP_CACHE: '/z' } }), resolve('/x/y'));
+  assert.equal(dirCache({ env: { FLUIG_MCP_CACHE: '/z' } }), resolve('/z'));
   assert.match(dirCache({ env: {} }), /\.fluig-mcp$/);
 });
 
