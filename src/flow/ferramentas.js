@@ -153,11 +153,11 @@ function ganchos(internos) {
   return { executar: i.executar, java: i.java, _tabela: i._tabela, _dirPonte: i._dirPonte };
 }
 
-const CONVERSORES_ARG = ['auto', 'oficial', 'proprio'];
+const CONVERSORES_ARG = ['auto', 'fluiggers', 'oficial', 'proprio'];
 
 function conferirConversor(conversor) {
   if (conversor === undefined || conversor === null) return 'auto';
-  if (!CONVERSORES_ARG.includes(conversor)) throw new Error(`conversor "${conversor}" inválido; use auto, oficial ou proprio.`);
+  if (!CONVERSORES_ARG.includes(conversor)) throw new Error(`conversor "${conversor}" inválido; use ${CONVERSORES_ARG.join(', ')}.`);
   return conversor;
 }
 

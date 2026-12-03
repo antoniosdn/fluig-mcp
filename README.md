@@ -64,12 +64,12 @@ Inspecione o que ele faz **antes** de dar credencial a ele: o `--list` acima já
 `--list` não carrega configuração nenhuma, de propósito: você consegue auditar a superfície
 inteira antes de confiar uma senha ao processo.
 
-O `npm install` não baixa nenhum JAR da TOTVS nem cria o cache `~/.fluig-mcp`. Os JARs do Fluig
-Studio que o conversor oficial e o importador usam só entram na máquina quando você roda
-`fluig-mcp instalar-conversor` (veja [Regenerar ECM30 e SVG](#regenerar-ecm30-e-svg-de-um-process)).
-Nenhuma ferramenta MCP baixa nada sozinha: sem o cache, `regenerate` e `generate` usam o gerador
-próprio com o aviso `W_ECM30_NAO_OFICIAL`, e `fluig_flow_import` falha com `E_IMPORTADOR_AUSENTE`,
-indicando o comando.
+O `npm install` não baixa nenhum JAR da TOTVS nem cria o cache `~/.fluig-mcp`. Gerar, regenerar e publicar
+processo não precisam de Java, Fluig Studio nem VS Code: o ECM30 sai do gerador TypeScript da extensão
+Fluiggers embutido em `vendor/fluiggers-fork/`. Só a **importação** de processo do servidor usa o Studio:
+os JARs entram na máquina quando você roda `fluig-mcp instalar-conversor` (veja
+[Importar processo do servidor](#importar-processo-do-servidor-como-o-studio)). Nenhuma ferramenta MCP baixa
+nada sozinha: sem o cache, `fluig_flow_import` falha com `E_IMPORTADOR_AUSENTE`, indicando o comando.
 
 ## Configuração
 
@@ -291,16 +291,28 @@ Descrição completa de cada uma: `node server.js --list`.
 ## Regenerar ECM30 e SVG de um `.process`
 
 Dado `<projeto>/workflow/diagrams/<nome>.process`, o comando grava `workflow/.resources/<nome>.ecm30.xml`
-e `<nome>.processimage.svg`, como a extensão Fluiggers faz ao salvar, sem VS Code nem Eclipse. Não
+e `<nome>.processimage.svg`, como a extensão Fluiggers faz ao salvar, sem VS Code, Eclipse nem Java. Não
 precisa de credencial do Fluig.
 
 ```
-fluig-mcp regenerar <arquivo.process> [1.8.2|2.0] [--proprio | --oficial] [--nao-gravar] [--cache <pasta>] [--java <caminho>]
+fluig-mcp regenerar <arquivo.process> [1.8.2|2.0] [--oficial | --proprio] [--nao-gravar] [--cache <pasta>] [--java <caminho>]
 ```
 
-- **Requisitos:** Java 8 ou superior (`FLUIG_MCP_JAVA`, `JAVA_HOME` ou `java` no PATH) e o conversor
-  instalado no cache (`~/.fluig-mcp`, ou `FLUIG_MCP_CACHE`). O comando confere o SHA-256 do cache a cada execução.
-- **Instalar o conversor** (uma vez por máquina), de uma destas formas:
+- **Padrão (`auto` = `fluiggers`):** o ECM30 sai de `generateEcm30`, o gerador TypeScript da extensão Fluiggers,
+  recortado do build do fork [antoniosdn/fluig-vscode-extension](https://github.com/antoniosdn/fluig-vscode-extension)
+  (commit e hashes em `vendor/fluiggers-fork/PROCEDENCIA.md`; regenerar com `scripts/vendor-fluiggers-fork.mjs`).
+  O fork traz as correções de [fluiggers/fluig-vscode-extension#103](https://github.com/fluiggers/fluig-vscode-extension/pull/103)
+  (`accessLevel` `NaN`, `bpmnVersion` e `selectColleague` divergentes do Studio); quando elas saírem numa versão
+  oficial, o vendor passa a vir dela. Os scripts de `workflow/scripts` entram como eventos. Avisos do gerador
+  saem como `W_GERADOR`.
+- **Comparado com o Studio:** numa amostra de processos reais, o resultado é igual ao do conversor oficial, salvo
+  a ordem de eventos e de regras de anexo, `managedScript` (alvo 2.0; o Studio 2.0.0.2 não emite) e
+  `engineAllocationConfiguration` vazio. O gerador também lê `.process` salvo pelo Studio 2.0, que o
+  conversor 1.8.2 recusa.
+- **`--oficial`:** usa o conversor do próprio Studio pela ponte Java, como antes. Fica para comparar e para a
+  conferência final da importação. Exige Java 8 ou superior (`FLUIG_MCP_JAVA`, `JAVA_HOME` ou `java` no PATH) e o
+  conversor instalado no cache (`~/.fluig-mcp`, ou `FLUIG_MCP_CACHE`), conferido por SHA-256 a cada execução.
+- **Instalar o conversor** (uma vez por máquina, só para `--oficial` e para importar), de uma destas formas:
   - `fluig-mcp instalar-conversor --de <pasta plugins do Studio>` (aceita a raiz do Eclipse);
   - `fluig-mcp instalar-conversor --de <studio.zip>`;
   - `fluig-mcp instalar-conversor --baixar 1.8.2.0` (baixa os 13 JARs; só aceita arquivo cujo tamanho e SHA-256 batam com a tabela).
@@ -308,14 +320,34 @@ fluig-mcp regenerar <arquivo.process> [1.8.2|2.0] [--proprio | --oficial] [--nao
   O mesmo comando instala junto o importador do Studio (veja "Importar processo do servidor");
   `--sem-importador` pula essa parte.
   Só esse comando grava no cache: `npm install` e as ferramentas MCP nunca baixam JAR. Sem o cache,
-  `regenerar` cai no plano B abaixo (aviso `W_ECM30_NAO_OFICIAL`); com `--oficial` falha com
-  `E_CONVERSOR_AUSENTE`, e a mensagem traz o comando para instalar.
+  `--oficial` falha com `E_CONVERSOR_AUSENTE`, e a mensagem traz o comando para instalar.
 - **Licença:** os JARs são da TOTVS e da Eclipse Foundation (EPL) e ficam só na sua máquina; este
   repositório não os redistribui. O download com `--baixar` é feito por quem roda o comando, sob esses termos.
-- **Plano B:** sem conversor instalado (ou com `--proprio`), o ECM30 sai do gerador próprio, com o aviso
-  `W_ECM30_NAO_OFICIAL`. Ele recusa processo cuja leitura perderia comportamento (atribuição fora da v1,
-  tipo de atividade fora da v1 etc.). O `.process` nunca é alterado; o ECM30 anterior vai para
-  `.resources/.backups/` antes de ser trocado.
+- **`--proprio` (plano B):** o gerador antigo, a partir da leitura do `.process` para a spec v1, com o aviso
+  `W_ECM30_NAO_OFICIAL`. Recusa processo cuja leitura perderia comportamento. Mantido só por compatibilidade.
+- O `.process` nunca é alterado; o ECM30 anterior vai para `.resources/.backups/` antes de ser trocado.
+
+## Editar um `.process` pela linha de comando (`fluig-mcp bpmn`)
+
+A CLI `fluig-bpmn` da extensão Fluiggers vem embutida (`vendor/fluiggers-fork/fluig-bpmn.cjs`, hash conferido)
+e roda com o Node, sem VS Code. Toda saída é JSON; o código de saída é repassado.
+
+```
+fluig-mcp bpmn describe <arquivo.process> [--element id[,id]]
+fluig-mcp bpmn catalog <arquivo.process> [users|roles|groups|mechanisms|...] [--search texto]
+fluig-mcp bpmn ops [tipo]
+fluig-mcp bpmn apply <arquivo.process> --ops <json | @arquivo.json | -> [--dry-run] [--render]
+fluig-mcp bpmn render <arquivo.process> [--out imagem.png]
+fluig-mcp bpmn validate <arquivo.process>
+fluig-mcp bpmn new <codigo> --project <raiz do projeto>
+```
+
+- `apply` aplica as operações em ordem e só grava se todas passarem, com backup em `.fluig-bpmn/backups`.
+  As mesmas regras do editor visual (âncoras, `pictogramLinks`, scripts vinculados) valem aqui.
+- Os catálogos de usuários, papéis e grupos vêm do cache que o editor visual grava ao abrir o processo
+  (`.fluig-bpmn/catalogs`); sem ele, `catalog` só lista o que é local ao projeto.
+- Depois de editar, `fluig-mcp regenerar` (ou `fluig_flow_regenerate`) refaz ECM30 e SVG, e `fluig_flow_deploy`
+  publica.
 
 ## Gerar `.process` + ECM30 + SVG a partir de uma spec
 
@@ -327,12 +359,10 @@ Ou a ferramenta `fluig_flow_generate` (com `projeto` grava; sem ele só devolve 
 é montado só pelas funções da extensão Fluiggers 3.0.1 (a mesma edição do VS Code), conferido pelo
 validador dela e relido contra a spec antes de gravar; ECM30 e SVG saem de `regenerar`.
 
-- Sem o conversor oficial instalado, o ECM30 vem do plano B com o aviso `W_ECM30_NAO_OFICIAL`. O plano B
-  continua recusando um `.process` cuja leitura perderia comportamento (atribuição de Executor Atividade
-  ou Campo Formulário, captura de erro fora do formato da v1, fluxo por prazo); para esses, instale o conversor.
+- O ECM30 vem do gerador da Fluiggers (sem Java); `--oficial` usa o conversor do Studio, e `--proprio` o plano B.
 - Um `.process` existente e diferente nunca é sobrescrito sem `--sobrescrever` (o atual vai para
   `workflow/.resources/.backups/`). Escrita atômica.
-- Depois de criado, o `.process` é a fonte da verdade: edite no VS Code e use `fluig_flow_regenerate`
+- Depois de criado, o `.process` é a fonte da verdade: edite com `fluig-mcp bpmn apply` (ou no VS Code) e use `fluig_flow_regenerate`
   (ou `fluig-mcp regenerar`) e `fluig_flow_deploy` com `processo`.
 - A spec com `condicao.nome` é recusada (o `.process` não guarda o nome da condição).
 - Todo serviço automatizado exige `tratamentoErro`: o id de uma atividade **humana** que trata o erro. O

@@ -1,0 +1,162 @@
+#!/usr/bin/env node
+// Gera vendor/fluiggers-fork/ a partir do build do fork antoniosdn/fluig-vscode-extension (MIT):
+//   - ecm30.cjs: recorte de dist/extension.js com o gerador de ECM30 (generateEcm30) e o leitor de eventos
+//     (readEcm30Events), em TypeScript compilado, sem Java nem Fluig Studio;
+//   - fluig-bpmn.cjs: a CLI fluig-bpmn inteira (dist/fluig-bpmn.js; .cjs porque este pacote é ESM).
+// Só LÊ texto: nunca executa nem importa o código da extensão.
+//   node scripts/vendor-fluiggers-fork.mjs <pasta do fork, já compilada com `npm run package`> [--conferir]
+import { createHash } from 'node:crypto';
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
+
+// Commit do fork (branch fix/ecm30-accesslevel-bpmnversion, PR fluiggers/fluig-vscode-extension#103) e os
+// hashes do build de produção dele (`npm run package`, reprodutível).
+export const COMMIT = 'a866d44';
+const DESTINO = join(dirname(fileURLToPath(import.meta.url)), '..', 'vendor', 'fluiggers-fork');
+const ORIGEM = {
+  'dist/extension.js': 'e15e19fa638aea4322c388a95fdf277e48723e4ee63af980d7908c62e5cf013c',
+  'dist/fluig-bpmn.js': 'f8aba99cd9ce6ec3b8ab07d9101b7275394476e8c72d6ec48e1ad5f11665372c',
+  LICENSE: null, // conferido pelo texto (MIT, Bruno Gasparetto), não por hash
+};
+// Raízes do recorte, achadas pelo que o módulo exporta (o número do módulo muda a cada build).
+const RAIZES = { generateEcm30: /\.generateEcm30=/, readEcm30Events: /\.readEcm30Events=/ };
+const EXTERNOS_PERMITIDOS = new Set(['node:path', 'node:fs']);
+const CABECALHO =
+  `/*! Recorte de fluig-vscode-extension (fork antoniosdn, commit ${COMMIT}), dist/extension.js. MIT, Copyright (c) 2020 Bruno Gasparetto (ver LICENSE.txt). Gerado por scripts/vendor-fluiggers-fork.mjs; não editar. */\n`;
+
+const sha = (b) => createHash('sha256').update(b).digest('hex');
+const falhar = (msg) => {
+  console.error(`ERRO: ${msg}`);
+  process.exit(1);
+};
+
+const args = process.argv.slice(2);
+const conferir = args.includes('--conferir');
+const pasta = args.find((a) => !a.startsWith('--'));
+if (!pasta) falhar('uso: node scripts/vendor-fluiggers-fork.mjs <pasta do fork compilada> [--conferir]');
+
+const bytes = {};
+for (const [rel, esperado] of Object.entries(ORIGEM)) {
+  bytes[rel] = readFileSync(join(pasta, rel));
+  if (esperado && sha(bytes[rel]) !== esperado) {
+    falhar(`${rel}: SHA-256 ${sha(bytes[rel])}, esperado ${esperado}. Compile o commit ${COMMIT} do fork com \`npm run package\`.`);
+  }
+}
+const licenca = bytes.LICENSE.toString('utf8');
+if (!/MIT License/.test(licenca) || !/Bruno Gasparetto/.test(licenca)) falhar('LICENSE do fork não é a MIT de Bruno Gasparetto');
+
+const fonte = bytes['dist/extension.js'].toString('utf8');
+if (Buffer.byteLength(fonte, 'utf8') !== bytes['dist/extension.js'].length) falhar('extension.js não é UTF-8 puro');
+
+// Módulos webpack: `,<id>(e,t,i){` ou `{<id>(e,t,i){`, delimitados pelo início do seguinte.
+const reInicio = /[,{](\d+)\((\w+)?(?:,(\w+))?(?:,(\w+))?\)\{/g;
+const achados = [];
+let m;
+while ((m = reInicio.exec(fonte))) achados.push({ id: m[1], p3: m[4] || null, ini: m.index + 1 });
+if (new Set(achados.map((a) => a.id)).size !== achados.length) falhar('ids de módulo repetidos');
+const porId = new Map();
+achados.forEach((a, i) => {
+  const fim = i + 1 < achados.length ? achados[i + 1].ini - 1 : null;
+  porId.set(a.id, { ...a, texto: fim === null ? null : fonte.slice(a.ini, fim) });
+});
+
+const raizes = {};
+for (const [nome, re] of Object.entries(RAIZES)) {
+  // A raiz é o módulo que exporta a função (`t.<nome>=`); quem só a usa não casa.
+  const candidatos = [...porId.values()].filter((a) => a.texto && re.test(a.texto) && !a.texto.includes('require("vscode")'));
+  if (candidatos.length !== 1) falhar(`raiz ${nome}: ${candidatos.length} módulos candidatos (${candidatos.map((a) => a.id).join(', ')})`);
+  raizes[nome] = candidatos[0].id;
+}
+
+const fechamento = new Set();
+const fila = Object.values(raizes);
+while (fila.length) {
+  const id = fila.pop();
+  if (fechamento.has(id)) continue;
+  const mod = porId.get(id);
+  if (!mod) falhar(`módulo ${id} não encontrado`);
+  if (mod.texto === null) falhar(`módulo ${id} sem fim determinável (último do bundle)`);
+  fechamento.add(id);
+  if (!mod.p3) continue;
+  const re = new RegExp(`(?<![\\w$.])${mod.p3.replace(/\$/g, '\\$')}\\((\\d+)\\)`, 'g');
+  let r;
+  while ((r = re.exec(mod.texto))) fila.push(r[1]);
+}
+const ids = [...fechamento].sort((a, b) => Number(a) - Number(b));
+for (const id of ids) {
+  const t = porId.get(id).texto;
+  if (!t.endsWith('}')) falhar(`módulo ${id} não termina em }`);
+  if (t.includes('require("vscode")')) falhar(`módulo ${id} usa vscode`);
+  for (const r of t.matchAll(/require\("([^"]*)"\)/g)) {
+    if (!EXTERNOS_PERMITIDOS.has(r[1])) falhar(`módulo ${id} faz require("${r[1]}"), fora de ${[...EXTERNOS_PERMITIDOS].join(', ')}`);
+  }
+}
+
+const ecm30Cjs =
+  `${CABECALHO}module.exports={raizes:${JSON.stringify(raizes)},modulos:{\n` +
+  ids.map((id) => porId.get(id).texto).join(',\n') +
+  '\n}};\n';
+try {
+  new vm.Script(ecm30Cjs);
+} catch (e) {
+  falhar(`ecm30.cjs não compila: ${e.message}`);
+}
+
+const procedencia = `# Procedência do vendor \`fluiggers-fork\`
+
+Recorte do build do fork **antoniosdn/fluig-vscode-extension**, commit \`${COMMIT}\` (branch
+\`fix/ecm30-accesslevel-bpmnversion\`, PR https://github.com/fluiggers/fluig-vscode-extension/pull/103), licença MIT,
+© 2020 Bruno Gasparetto (ver \`LICENSE.txt\`). Build: \`npm run package\` (webpack, modo produção), reprodutível.
+
+Usado para o ECM30 sem Java nem Fluig Studio e para a CLI \`fluig-bpmn\`. Quando a correção sair numa versão
+oficial da extensão, troque este vendor pelo da versão oficial.
+
+## Arquivos de origem
+
+| Arquivo | SHA-256 |
+|---|---|
+| \`dist/extension.js\` | \`${ORIGEM['dist/extension.js']}\` |
+| \`dist/fluig-bpmn.js\` | \`${ORIGEM['dist/fluig-bpmn.js']}\` |
+
+## Recorte \`ecm30.cjs\`
+
+Raízes: \`${raizes.generateEcm30}\` (\`generateEcm30\`) e \`${raizes.readEcm30Events}\` (\`readEcm30Events\`).
+Fechamento por \`require\` interno: ${ids.length} módulos (\`${ids.join(' ')}\`); externos só \`node:path\` e \`node:fs\`.
+Nenhum usa \`vscode\`. Cada módulo é o texto exato do bundle.
+
+## \`fluig-bpmn.cjs\`
+
+Cópia byte a byte de \`dist/fluig-bpmn.js\`, com extensão .cjs (este pacote é ESM). Externos: só módulos \`node:\` do próprio Node.
+`;
+
+const saida = {
+  'LICENSE.txt': bytes.LICENSE,
+  'ecm30.cjs': Buffer.from(ecm30Cjs, 'utf8'),
+  'fluig-bpmn.cjs': bytes['dist/fluig-bpmn.js'],
+  'PROCEDENCIA.md': Buffer.from(procedencia, 'utf8'),
+};
+
+if (conferir) {
+  let ok = true;
+  for (const [nome, conteudo] of Object.entries(saida)) {
+    let atual = null;
+    try {
+      atual = readFileSync(join(DESTINO, nome));
+    } catch {
+      /* ausente */
+    }
+    if (!atual || !atual.equals(conteudo)) {
+      console.error(`DIFERE: ${nome}`);
+      ok = false;
+    }
+  }
+  if (!ok) process.exit(1);
+  console.log('vendor confere com o build do fork');
+} else {
+  mkdirSync(DESTINO, { recursive: true });
+  for (const [nome, conteudo] of Object.entries(saida)) writeFileSync(join(DESTINO, nome), conteudo);
+  const hashes = Object.fromEntries(Object.entries(saida).filter(([n]) => n !== 'PROCEDENCIA.md').map(([n, c]) => [n, sha(c)]));
+  console.log(JSON.stringify({ raizes, modulos: ids, hashes }, null, 2));
+}

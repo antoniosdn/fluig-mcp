@@ -5,6 +5,7 @@
  *   fluig-mcp instalar-conversor --de <pasta plugins | raiz do Eclipse | studio.zip> [--versao 1.8.2.0|2.0.0.2|todas] [--cache <pasta>] [--forcar] [--sem-importador]
  *   fluig-mcp instalar-conversor --baixar 1.8.2.0 [--cache <pasta>] [--forcar] [--sem-importador]
  *   fluig-mcp importar <arquivo.ecm30.xml> --projeto <pasta> [1.8.2|2.0] [--sobrescrever] [--servidor <nome>] [--cache <pasta>] [--java-importador <caminho>] [--java <caminho>]
+ *   fluig-mcp bpmn <comando> [...]   (repassa para a CLI fluig-bpmn embutida: describe, catalog, ops, apply, render, validate, new)
  * `executarCli` devolve o código de saída: 0 ok, 1 erro de execução (ErroFluxo), 2 uso errado.
  */
 import { ErroFluxo, regenerar } from './regenerar.js';
@@ -12,6 +13,8 @@ import { instalarConversor } from './conversor.js';
 import { gerarArtefatos } from './artefatos.js';
 import { importarEcm30 } from './importar.js';
 import { readFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { caminhoCliBpmn } from './fluiggers-fork.js';
 import { isAbsolute, resolve } from 'node:path';
 
 const USO = `Uso:
@@ -19,9 +22,30 @@ const USO = `Uso:
   fluig-mcp gerar <spec.json> --projeto <pasta> [1.8.2|2.0] [--sobrescrever] [--oficial | --proprio] [--cache <pasta>] [--java <caminho>]
   fluig-mcp instalar-conversor --de <pasta plugins | raiz do Eclipse | studio.zip> [--versao 1.8.2.0|2.0.0.2|todas] [--cache <pasta>] [--forcar] [--sem-importador]
   fluig-mcp instalar-conversor --baixar 1.8.2.0 [--cache <pasta>] [--forcar] [--sem-importador]
-  fluig-mcp importar <arquivo.ecm30.xml> --projeto <pasta> [1.8.2|2.0] [--sobrescrever] [--servidor <nome>] [--cache <pasta>] [--java-importador <caminho>] [--java <caminho>]`;
+  fluig-mcp importar <arquivo.ecm30.xml> --projeto <pasta> [1.8.2|2.0] [--sobrescrever] [--servidor <nome>] [--cache <pasta>] [--java-importador <caminho>] [--java <caminho>]
+  fluig-mcp bpmn <comando> [...]   (CLI fluig-bpmn embutida; fluig-mcp bpmn help)`;
 
 class UsoErrado extends Error {}
+
+/**
+ * `fluig-mcp bpmn ...`: roda a CLI fluig-bpmn do vendor (hash conferido) com o Node atual, repassando
+ * argumentos, saída e código de saída. Não precisa de VS Code nem de credencial.
+ */
+export function executarBpmn(args, { executar = spawnSync, erro = console.error } = {}) {
+  let cli;
+  try {
+    cli = caminhoCliBpmn();
+  } catch (e) {
+    erro(`erro E_VENDOR: ${e.message}`);
+    return 1;
+  }
+  const r = executar(process.execPath, [cli, ...args], { stdio: 'inherit' });
+  if (r.error) {
+    erro(`erro: não foi possível rodar a CLI fluig-bpmn: ${r.error.message}`);
+    return 1;
+  }
+  return typeof r.status === 'number' ? r.status : 1;
+}
 
 /** Separa posicionais de opções. `comValor` lista as opções que levam um valor. */
 function analisar(args, comValor, sinalizadores) {
@@ -43,6 +67,12 @@ function analisar(args, comValor, sinalizadores) {
   return { pos, op };
 }
 
+function descreverConversor(c) {
+  if (c.tipo === 'fluiggers') return `gerador da Fluiggers (fork ${c.commit}, sem Java)`;
+  if (c.tipo === 'oficial') return `oficial (Studio ${c.versaoStudio}, Java ${c.java.major})`;
+  return 'gerador próprio (plano B)';
+}
+
 const MB = (n) => `${(n / 1048576).toFixed(1)} MB`;
 
 export async function executarCli(argv, { saida = console.log, erro = console.error } = {}) {
@@ -59,11 +89,7 @@ export async function executarCli(argv, { saida = console.log, erro = console.er
         java: op['--java'],
         gravar: !op['--nao-gravar'],
       });
-      if (r.conversor.tipo === 'oficial') {
-        saida(`conversor: oficial (Studio ${r.conversor.versaoStudio}, Java ${r.conversor.java.major})`);
-      } else {
-        saida('conversor: gerador próprio (plano B)');
-      }
+      saida(`conversor: ${descreverConversor(r.conversor)}`);
       const gravar = !op['--nao-gravar'];
       const estado = (alterado) => (!gravar ? 'não gravado' : alterado ? 'gravado' : 'sem mudança');
       saida(`ecm30: ${r.ecm30.caminho} (${r.ecm30.bytes} bytes, ${estado(r.ecm30.alterado)})`);
@@ -97,11 +123,7 @@ export async function executarCli(argv, { saida = console.log, erro = console.er
         for (const a of r.avisos) saida(`aviso ${a.codigo}: ${a.mensagem}`);
         return 1;
       }
-      if (r.conversor.tipo === 'oficial') {
-        saida(`conversor: oficial (Studio ${r.conversor.versaoStudio}, Java ${r.conversor.java.major})`);
-      } else {
-        saida('conversor: gerador próprio (plano B)');
-      }
+      saida(`conversor: ${descreverConversor(r.conversor)}`);
       const estado = (alterado) => (alterado ? 'gravado' : 'sem mudança');
       saida(`process: ${r.process.caminho} (${r.process.bytes} bytes, ${estado(r.process.alterado)})`);
       if (r.process.backup) saida(`backup: ${r.process.backup}`);

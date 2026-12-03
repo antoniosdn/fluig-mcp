@@ -1,5 +1,6 @@
 // regenerar: .process → ECM30 + SVG em .resources (src/flow/regenerar.js).
-// Offline: o plano B usa o gerador próprio; o oficial usa tabela falsa e um "Java" falso injetado.
+// Offline: o padrão (auto) usa o gerador TS da Fluiggers; o plano B, o gerador próprio; o oficial, tabela falsa
+// e um "Java" falso injetado.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -125,14 +126,28 @@ test('plano B recusa atribuição fora da v1 (E_PLANO_B_RECUSADO) e não grava n
   }
 });
 
-test('auto sem conversor no cache → plano B com aviso; oficial sem cache → E_CONVERSOR_AUSENTE', async () => {
+test('auto = gerador TS da Fluiggers: sem Java nem Studio, eventos embutidos, sem aviso de não oficial; oficial sem cache → E_CONVERSOR_AUSENTE', async () => {
   const p = projeto();
   const cache = tmp();
   try {
-    const r = await regenerar(p.caminho, { cache });
-    assert.equal(r.conversor.tipo, 'proprio');
-    assert.ok(r.avisos.some((a) => a.codigo === 'W_ECM30_NAO_OFICIAL'));
+    const javaNuncaChamado = async () => {
+      throw new Error('o modo auto não pode chamar o Java');
+    };
+    const r = await regenerar(p.caminho, { cache, executar: javaNuncaChamado });
+    assert.equal(r.conversor.tipo, 'fluiggers');
+    assert.match(r.conversor.commit, /^[0-9a-f]{7}$/);
+    assert.ok(!r.avisos.some((a) => a.codigo === 'W_ECM30_NAO_OFICIAL'));
+    const ecm30 = readFileSync(join(p.res, 'proc_x.ecm30.xml'), 'utf8');
+    assert.match(ecm30, /^<list>/);
+    assert.match(ecm30, /<eventId>beforeTaskSave<\/eventId>/);
+    assert.match(ecm30, /gravado &amp; &lt;testado&gt;/);
+    assert.ok(existsSync(join(p.res, 'proc_x.processimage.svg')));
+    // 2.0: campos da versão (managedScript nos eventos) entram; 1.8.2 não.
+    const r20 = await regenerar(p.caminho, { cache, versao: '2.0', conversor: 'fluiggers', gravar: false });
+    assert.match(r20.ecm30.conteudo, /<managedScript>false<\/managedScript>/);
+    assert.doesNotMatch(ecm30, /managedScript/);
     await rejeita(regenerar(p.caminho, { cache, conversor: 'oficial' }), 'E_CONVERSOR_AUSENTE', /instalar-conversor/);
+    await rejeita(regenerar(p.caminho, { cache, conversor: 'studio' }), 'E_VERSAO', /fluiggers/);
   } finally {
     rmSync(p.raiz, { recursive: true, force: true });
     rmSync(cache, { recursive: true, force: true });
@@ -193,7 +208,7 @@ test('oficial com Java falso: argumentos, ECM30 gravado, aviso do conversor, tem
   const { cache, tabela } = await cacheFalso();
   try {
     const { executar, chamadas } = javaFalso();
-    const r = await regenerar(p.caminho, { cache, _tabela: tabela, executar, java: '/falso/bin/java', agora: () => new Date(0) });
+    const r = await regenerar(p.caminho, { conversor: 'oficial', cache, _tabela: tabela, executar, java: '/falso/bin/java', agora: () => new Date(0) });
     assert.equal(r.conversor.tipo, 'oficial');
     assert.equal(r.conversor.versaoStudio, '1.8.2.0');
     assert.deepEqual(r.conversor.java, { caminho: '/falso/bin/java', major: 21 });
@@ -221,7 +236,7 @@ test('oficial com Java falso: argumentos, ECM30 gravado, aviso do conversor, tem
 
     // versão 2.0 sem Studio 2.0.0.2 → o falso tem; a versão vai literal
     const j2 = javaFalso();
-    const r2 = await regenerar(p.caminho, { cache, _tabela: tabela, executar: j2.executar, java: '/falso/bin/java', versao: '2.0' });
+    const r2 = await regenerar(p.caminho, { conversor: 'oficial', cache, _tabela: tabela, executar: j2.executar, java: '/falso/bin/java', versao: '2.0' });
     assert.equal(r2.conversor.versaoStudio, '2.0.0.2');
     const a2 = j2.chamadas[1].args;
     assert.equal(a2[a2.indexOf('Ecm30Bridge') + 3], '2.0');
@@ -237,14 +252,14 @@ test('oficial: Java 8 sem --add-opens; saída sem <list> → E_ECM30_INVALIDO; J
   try {
     const j8 = javaFalso();
     const exec8 = (a, args, o) => (args[0] === '-version' ? Promise.resolve({ stdout: '', stderr: 'java version "1.8.0_492"' }) : j8.executar(a, args, o));
-    await regenerar(p.caminho, { cache, _tabela: tabela, executar: exec8, java: '/falso/java' });
+    await regenerar(p.caminho, { conversor: 'oficial', cache, _tabela: tabela, executar: exec8, java: '/falso/java' });
     assert.ok(!j8.chamadas[0].args.some((a) => a.startsWith('--add-opens=')));
 
     const ruim = javaFalso({ saida: '<outra coisa/>' });
-    await rejeita(regenerar(p.caminho, { cache, _tabela: tabela, executar: ruim.executar, java: '/falso/java' }), 'E_ECM30_INVALIDO');
+    await rejeita(regenerar(p.caminho, { conversor: 'oficial', cache, _tabela: tabela, executar: ruim.executar, java: '/falso/java' }), 'E_ECM30_INVALIDO');
 
     const quebra = javaFalso({ falhar: true });
-    await rejeita(regenerar(p.caminho, { cache, _tabela: tabela, executar: quebra.executar, java: '/falso/java' }), 'E_CONVERSOR_FALHOU', /java\.lang\.Boom[\s\S]*saida-parcial/);
+    await rejeita(regenerar(p.caminho, { conversor: 'oficial', cache, _tabela: tabela, executar: quebra.executar, java: '/falso/java' }), 'E_CONVERSOR_FALHOU', /java\.lang\.Boom[\s\S]*saida-parcial/);
     // nada de .tmp sobrando
     assert.deepEqual(existsSync(p.res) ? readdirSync(p.res).filter((n) => n.includes('.tmp-')) : [], []);
   } finally {
@@ -262,7 +277,7 @@ test('oficial: atividade manual (type 85) com 2 saídas → E_PRECONDICAO antes 
   try {
     const { executar, chamadas } = javaFalso();
     await rejeita(
-      regenerar(p.caminho, { cache, _tabela: tabela, executar, java: '/falso/java' }),
+      regenerar(p.caminho, { conversor: 'oficial', cache, _tabela: tabela, executar, java: '/falso/java' }),
       'E_PRECONDICAO',
       /exatamente um fluxo de saida em cada atividade manual\. Corrija: task2 \(2 fluxos de saida\)/
     );
@@ -279,9 +294,9 @@ test('oficial: cache corrompido → erro (nunca plano B em silêncio); Studio 2.
   try {
     writeFileSync(join(cache, 'studio', '1.8.2.0', 'plugins', 'org.eclipse.emf.ecore_9.9.jar'), 'adulterado');
     const { executar } = javaFalso();
-    await rejeita(regenerar(p.caminho, { cache, _tabela: tabela, executar, java: '/falso/java' }), 'E_CONVERSOR_CACHE');
+    await rejeita(regenerar(p.caminho, { conversor: 'oficial', cache, _tabela: tabela, executar, java: '/falso/java' }), 'E_CONVERSOR_CACHE');
     rmSync(join(cache, 'studio', '1.8.2.0'), { recursive: true, force: true });
-    const r = await regenerar(p.caminho, { cache, _tabela: tabela, executar, java: '/falso/java' });
+    const r = await regenerar(p.caminho, { conversor: 'oficial', cache, _tabela: tabela, executar, java: '/falso/java' });
     assert.equal(r.conversor.versaoStudio, '2.0.0.2');
     assert.ok(r.avisos.some((a) => a.codigo === 'W_STUDIO_SUBSTITUTO'));
   } finally {
@@ -301,7 +316,7 @@ test('oficial: ponte adulterada → E_PONTE antes de chamar o Java', async () =>
     b[b.length - 1] ^= 1;
     writeFileSync(arq, b);
     const { executar, chamadas } = javaFalso();
-    await rejeita(regenerar(p.caminho, { cache, _tabela: tabela, _dirPonte: ponte, executar, java: '/falso/java' }), 'E_PONTE', /Ecm30Bridge\.class/);
+    await rejeita(regenerar(p.caminho, { conversor: 'oficial', cache, _tabela: tabela, _dirPonte: ponte, executar, java: '/falso/java' }), 'E_PONTE', /Ecm30Bridge\.class/);
     assert.equal(chamadas.length, 0);
   } finally {
     for (const d of [p.raiz, cache, ponte]) rmSync(d, { recursive: true, force: true });

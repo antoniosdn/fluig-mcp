@@ -7,6 +7,12 @@ versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
 ### Mudado
 
+- ECM30 sem Java nem Fluig Studio: `regenerar`/`fluig_flow_regenerate`, `fluig_flow_generate` e
+  `fluig_flow_deploy` passam a gerar o ECM30 com o gerador TypeScript da extensão Fluiggers
+  (conversor `auto` = `fluiggers`), recortado do build do fork antoniosdn/fluig-vscode-extension (commit
+  `a866d44`, com as correções de fluiggers/fluig-vscode-extension#103) em `vendor/fluiggers-fork/`, conferido
+  por SHA-256 e executado com `require` restrito. O conversor do Studio fica em `--oficial`
+  (`conversor: "oficial"`), e o Java só é exigido para importar processo.
 - Fork: tiradas duas travas da 1.2.0 do original. `destino` e o arquivo que sobe ao Fluig
   (`caminhoLocal`, `zipPath`, `xmlPath`, `svgPath`) voltam a aceitar qualquer caminho absoluto
   (relativo continua relativo a `FLUIG_SAIDA_DIR`), e as doze escritas do ciclo de desenvolvimento
@@ -18,6 +24,10 @@ versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- `fluig-mcp bpmn ...`: a CLI `fluig-bpmn` da extensão Fluiggers embutida (`describe`, `catalog`, `ops`,
+  `apply`, `render`, `validate`, `new`), para agentes editarem `.process` por operações JSON sem VS Code.
+- `scripts/vendor-fluiggers-fork.mjs`: recorta do build do fork os módulos do gerador e a CLI, grava
+  `PROCEDENCIA.md` com commit e hashes; `--conferir` só confere.
 - `fluig_flow_import` e `fluig-mcp importar`: importam um processo do servidor como o "importar processo"
   do Fluig Studio, pela ponte Java `src/flow/ponte-importador/` e o importador do próprio Studio. O
   `.process` sai com os ids iguais aos números do servidor (a importação pela Fluiggers renumerava), com

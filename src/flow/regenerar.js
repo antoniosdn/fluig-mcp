@@ -2,7 +2,8 @@
  * Regenera o ECM30 e o SVG de um .process, como a extensão Fluiggers faz ao salvar (passo 5.2):
  *   <projeto>/workflow/diagrams/<nome>.process  →  <projeto>/workflow/.resources/<nome>.ecm30.xml
  *                                                  <projeto>/workflow/.resources/<nome>.processimage.svg
- * ECM30 = conversor oficial do Studio (via Ecm30Bridge, Java) ou, sem ele, o plano B (gerador próprio).
+ * ECM30 = gerador TS da Fluiggers (vendor/fluiggers-fork, sem Java nem Studio). Sob pedido: conversor oficial
+ * do Studio (Ecm30Bridge, Java), usado na conferência final da importação, ou o plano B (gerador próprio).
  * O .process nunca é escrito.
  */
 import { copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
@@ -12,12 +13,16 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { ErroFluxo } from './erro.js';
 import { VERSOES_ALVO } from './spec.js';
 import { carregarFluiggers, conferirPonte } from './fluiggers.js';
+import { carregarGeradorEcm30, VERSAO_GERADOR } from './fluiggers-fork.js';
 import { CONVERSORES, conferirConversor, dirCache, studioParaVersao } from './conversor.js';
 import { argumentosJava, executarPadrao, OPCOES_EXECUCAO, resolverJava, versaoJava } from './java.js';
 import { lerProcess } from './process.js';
 import { gerarXmlProcesso } from './gerar.js';
 
 export { ErroFluxo };
+
+/** auto = fluiggers (gerador TS); oficial = Java + Studio; proprio = plano B. */
+export const CONVERSORES_REGENERAR = Object.freeze(['auto', 'fluiggers', 'oficial', 'proprio']);
 
 const RE_SVG = /^\s*(?:<\?xml[^>]*\?>\s*)?<svg(?:\s|>)/;
 const DICA_INSTALAR = 'Rode: fluig-mcp instalar-conversor --de <pasta plugins do Studio | zip>  (ou --baixar 1.8.2.0)';
@@ -165,6 +170,28 @@ async function oficial({ abs, parsed, versao, studio, tabela, opcoes, nomeBase }
   }
 }
 
+/** ECM30 pelo gerador TS da Fluiggers (vendor/fluiggers-fork): sem Java nem Fluig Studio. */
+function geradorFluiggers({ abs, texto, versao, nomeBase }) {
+  let G;
+  try {
+    G = carregarGeradorEcm30();
+  } catch (e) {
+    throw new ErroFluxo('E_VENDOR', e.message);
+  }
+  let r;
+  try {
+    r = G.generateEcm30({ processText: texto, baseName: nomeBase, events: G.readEcm30Events(abs) }, VERSAO_GERADOR[versao]);
+  } catch (e) {
+    throw new ErroFluxo('E_GERADOR_FALHOU', `O gerador de ECM30 recusou o .process: ${e && e.message}`);
+  }
+  const xml = String(r && r.xml);
+  if (!/^\s*<list/.test(xml) || !xml.includes('<ProcessDefinition>') || !xml.includes('<ProcessDefinitionVersion>')) {
+    throw new ErroFluxo('E_ECM30_INVALIDO', 'O gerador não devolveu um ECM30 de processo (esperado <list> com ProcessDefinition e ProcessDefinitionVersion).');
+  }
+  const avisos = (r.warnings || []).map((w) => ({ codigo: 'W_GERADOR', mensagem: String(w) }));
+  return { buf: Buffer.from(xml, 'utf8'), commit: G.commit, avisos };
+}
+
 export async function gravarAtomico(destino, buf) {
   const tmp = `${destino}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`;
   try {
@@ -186,7 +213,7 @@ async function lerSeExiste(caminho) {
 
 /**
  * @param {string} caminhoProcess caminho do .process
- * @param {{versao?: '1.8.2'|'2.0', conversor?: 'auto'|'oficial'|'proprio', cache?: string, java?: string,
+ * @param {{versao?: '1.8.2'|'2.0', conversor?: 'auto'|'fluiggers'|'oficial'|'proprio', cache?: string, java?: string,
  *          gravar?: boolean, executar?: Function, agora?: Function}} opcoes
  */
 export async function regenerar(caminhoProcess, opcoes = {}) {
@@ -197,8 +224,8 @@ export async function regenerar(caminhoProcess, opcoes = {}) {
   if (!VERSOES_ALVO.includes(versao)) {
     throw new ErroFluxo('E_VERSAO', `Versão "${versao}" inválida; use 1.8.2 ou 2.0.`);
   }
-  if (!['auto', 'oficial', 'proprio'].includes(conversor)) {
-    throw new ErroFluxo('E_VERSAO', `Conversor "${conversor}" inválido; use auto, oficial ou proprio.`);
+  if (!CONVERSORES_REGENERAR.includes(conversor)) {
+    throw new ErroFluxo('E_VERSAO', `Conversor "${conversor}" inválido; use ${CONVERSORES_REGENERAR.join(', ')}.`);
   }
   try {
     if (!(await stat(abs)).isFile()) throw new Error();
@@ -222,8 +249,10 @@ export async function regenerar(caminhoProcess, opcoes = {}) {
     avisos.push({ codigo: 'W_PROCESS_POS', mensagem: `${e.code}: ${e.message || e.title || ''}`.trim() });
   }
 
+  // auto = gerador TS da Fluiggers (sem Java nem Studio). oficial (Java + Studio) fica para quem pede, como a
+  // conferência final da importação; proprio é o gerador antigo da spec v1.
   const base = cache ? resolve(cache) : dirCache();
-  const studio = conversor === 'proprio' ? null : studioParaVersao(versao, { cache: base });
+  const studio = conversor === 'oficial' ? studioParaVersao(versao, { cache: base }) : null;
   if (conversor === 'oficial' && !studio) {
     throw new ErroFluxo(
       'E_CONVERSOR_AUSENTE',
@@ -233,7 +262,12 @@ export async function regenerar(caminhoProcess, opcoes = {}) {
 
   let ecm30Buf;
   let infoConversor;
-  if (studio) {
+  if (conversor === 'auto' || conversor === 'fluiggers') {
+    const r = geradorFluiggers({ abs, texto, versao, nomeBase });
+    ecm30Buf = r.buf;
+    infoConversor = { tipo: 'fluiggers', commit: r.commit };
+    avisos.push(...r.avisos);
+  } else if (studio) {
     if (studio.aviso) avisos.push(studio.aviso);
     const r = await oficial({ abs, parsed, versao, studio, tabela, opcoes, nomeBase });
     ecm30Buf = r.buf;

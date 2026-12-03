@@ -146,12 +146,14 @@ test('condicao.nome → E_PROCESS_CONDICAO_NOME sem criar arquivos', async () =>
   }
 });
 
-test('auto com cache vazio → plano B com W_ECM30_NAO_OFICIAL; oficial com cache vazio → E_CONVERSOR_AUSENTE', async () => {
+test('auto com cache vazio → gerador TS da Fluiggers, sem aviso de não oficial; oficial com cache vazio → E_CONVERSOR_AUSENTE', async () => {
   const cache = tmp();
   try {
     const r = await gerarArtefatos(fixture('spec-ou'), { versaoAlvo: '2.0', conversor: 'auto', cache });
-    assert.equal(r.conversor.tipo, 'proprio');
-    assert.ok(r.avisos.some((a) => a.codigo === 'W_ECM30_NAO_OFICIAL'));
+    assert.equal(r.ok, true);
+    assert.equal(r.conversor.tipo, 'fluiggers');
+    assert.ok(!r.avisos.some((a) => a.codigo === 'W_ECM30_NAO_OFICIAL'));
+    assert.match(r.ecm30.conteudo, /<ProcessDefinitionVersion>/);
     await rejeita(gerarArtefatos(fixture('spec-ou'), { versaoAlvo: '2.0', conversor: 'oficial', cache }), 'E_CONVERSOR_AUSENTE', /instalar-conversor/);
   } finally {
     rmSync(cache, { recursive: true, force: true });
