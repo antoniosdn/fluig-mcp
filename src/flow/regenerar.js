@@ -227,7 +227,7 @@ export async function regenerar(caminhoProcess, opcoes = {}) {
   if (conversor === 'oficial' && !studio) {
     throw new ErroFluxo(
       'E_CONVERSOR_AUSENTE',
-      `Conversor do Studio ${versao === '2.0' ? '2.0.0.2' : '1.8.2.0'} não instalado. ${DICA_INSTALAR}`
+      `Conversor do Studio ${versao === '2.0' ? '2.0.0.9/2.0.0.2' : '1.8.2.0'} não instalado. ${DICA_INSTALAR}`
     );
   }
 

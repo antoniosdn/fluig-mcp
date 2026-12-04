@@ -2,7 +2,7 @@
  * Subcomandos locais do `fluig-mcp` (passos 5.2 e 5.3): `regenerar`, `gerar` e `instalar-conversor`.
  *   fluig-mcp regenerar <arquivo.process> [1.8.2|2.0] [--proprio | --oficial] [--nao-gravar] [--cache <pasta>] [--java <caminho>]
  *   fluig-mcp gerar <spec.json> --projeto <pasta> [1.8.2|2.0] [--sobrescrever] [--oficial | --proprio] [--cache <pasta>] [--java <caminho>]
- *   fluig-mcp instalar-conversor --de <pasta plugins | raiz do Eclipse | studio.zip> [--versao 1.8.2.0|2.0.0.2|todas] [--cache <pasta>] [--forcar]
+ *   fluig-mcp instalar-conversor --de <pasta plugins | raiz do Eclipse | studio.zip> [--versao 1.8.2.0|2.0.0.2|2.0.0.9|todas] [--cache <pasta>] [--forcar]
  *   fluig-mcp instalar-conversor --baixar 1.8.2.0 [--cache <pasta>] [--forcar]
  * `executarCli` devolve o código de saída: 0 ok, 1 erro de execução (ErroFluxo), 2 uso errado.
  */
@@ -15,7 +15,7 @@ import { isAbsolute, resolve } from 'node:path';
 const USO = `Uso:
   fluig-mcp regenerar <arquivo.process> [1.8.2|2.0] [--proprio | --oficial] [--nao-gravar] [--cache <pasta>] [--java <caminho>]
   fluig-mcp gerar <spec.json> --projeto <pasta> [1.8.2|2.0] [--sobrescrever] [--oficial | --proprio] [--cache <pasta>] [--java <caminho>]
-  fluig-mcp instalar-conversor --de <pasta plugins | raiz do Eclipse | studio.zip> [--versao 1.8.2.0|2.0.0.2|todas] [--cache <pasta>] [--forcar]
+  fluig-mcp instalar-conversor --de <pasta plugins | raiz do Eclipse | studio.zip> [--versao 1.8.2.0|2.0.0.2|2.0.0.9|todas] [--cache <pasta>] [--forcar]
   fluig-mcp instalar-conversor --baixar 1.8.2.0 [--cache <pasta>] [--forcar]`;
 
 class UsoErrado extends Error {}

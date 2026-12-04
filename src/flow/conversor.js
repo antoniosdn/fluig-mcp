@@ -64,13 +64,26 @@ export const CONVERSORES = Object.freeze({
     ].map(Object.freeze)),
     xstream: XSTREAM,
   }),
+  // Fluig Studio Voyager 2.0.0.9 — hashes medidos nos JARs oficiais do Studio
+  '2.0.0.9': Object.freeze({
+    jars: Object.freeze([
+      jar('com.totvs.tds.ecm.designer.model_2.0.0.9.jar', 6031210, '1a062d508e5de144f802228c84f8d3b351cc3742277ee1c638ea3bc8477a95d5', 'totvs', false),
+      jar('com.totvs.tds.ecm.designer.eclipse_2.0.0.9.jar', 13500890, '68ff658f4ab5b459ff26ca4b2e3e35824508967143ef336b549f1afdf382d3a7', 'totvs', false),
+      jar('com.totvs.tds.ecm_2.0.0.9.jar', 3570910, 'aedd89f1a8308f3332e7c322cc5d892798d9bf83ef6aa1f089e08ef9fddf8b55', 'totvs', false),
+      jar('com.totvs.tds.ecm.designer.export.bpmn20_2.0.0.9.jar', 6097570, 'b14e87ccd948c6b6330b0fb17ca4a0349f132aca87d5cc5555089d5c31c2f46b', 'totvs', false),
+      jar('com.totvs.tds.restclient_2.0.0.9.jar', 3288588, '138ac09e9ec0fb0e4fe35ee2ba73ecc087533448bebfb03b4e3940232d1c40a0', 'totvs', false),
+      ...ECLIPSE(false),
+    ].map(Object.freeze)),
+    xstream: XSTREAM,
+  }),
 });
 
 export const W_STUDIO_SUBSTITUTO =
-  'usando o conversor do Studio 2.0.0.2 para a versão 1.8.2; nos 10 processos do demo a saída é idêntica à do 1.8.2.0';
+  'usando o conversor do Studio 2.0 (2.0.0.9/2.0.0.2) para a versão 1.8.2; nos 10 processos do demo a saída é idêntica à do 1.8.2.0';
 
 const RE_BPMN20 = /^com\.totvs\.tds\.ecm\.designer\.export\.bpmn20_/;
 const DICA = 'fluig-mcp instalar-conversor --de <pasta plugins do Studio | zip>  (ou --baixar 1.8.2.0)';
+const STUDIO_2_0 = ['2.0.0.9', '2.0.0.2'];
 
 /** opcoes.cache → env FLUIG_MCP_CACHE → ~/.fluig-mcp */
 export function dirCache(opcoes = {}) {
@@ -83,18 +96,21 @@ export function dirCache(opcoes = {}) {
 const dirStudioDe = (cache, v) => join(cache, 'studio', v);
 
 /**
- * '2.0' exige 2.0.0.2. '1.8.2' usa 1.8.2.0 se instalado; senão 2.0.0.2 (com aviso). Nenhum → null.
+ * '2.0' usa 2.0.0.9 (Voyager) ou 2.0.0.2. '1.8.2' usa 1.8.2.0 se instalado; senão 2.0 (com aviso). Nenhum → null.
  * "Instalado" = há manifesto.json; a integridade é conferida por conferirConversor.
  */
 export function studioParaVersao(versaoAlvo, { cache } = {}) {
   const base = cache || dirCache();
   const tem = (v) => existsSync(join(dirStudioDe(base, v), 'manifesto.json'));
+  const primeiro2 = () => STUDIO_2_0.find(tem);
   if (versaoAlvo === '2.0') {
-    return tem('2.0.0.2') ? { versaoStudio: '2.0.0.2', dir: dirStudioDe(base, '2.0.0.2'), aviso: null } : null;
+    const v = primeiro2();
+    return v ? { versaoStudio: v, dir: dirStudioDe(base, v), aviso: null } : null;
   }
   if (tem('1.8.2.0')) return { versaoStudio: '1.8.2.0', dir: dirStudioDe(base, '1.8.2.0'), aviso: null };
-  if (tem('2.0.0.2')) {
-    return { versaoStudio: '2.0.0.2', dir: dirStudioDe(base, '2.0.0.2'), aviso: { codigo: 'W_STUDIO_SUBSTITUTO', mensagem: W_STUDIO_SUBSTITUTO } };
+  const sub = primeiro2();
+  if (sub) {
+    return { versaoStudio: sub, dir: dirStudioDe(base, sub), aviso: { codigo: 'W_STUDIO_SUBSTITUTO', mensagem: W_STUDIO_SUBSTITUTO } };
   }
   return null;
 }
@@ -309,7 +325,7 @@ async function instalarBaixando({ versaoStudio, cache, tabela, buscar, forcar, l
   if (semUrl.length) {
     throw new ErroFluxo(
       'E_BAIXAR',
-      `Não há URL de download para o Studio ${versaoStudio}: o site oficial publica 2.0.0, não 2.0.0.2. Para o 2.0, use --de <pasta plugins | zip> de um Studio 2.0.0.2.`
+      `Não há URL de download para o Studio ${versaoStudio}: o site oficial não publica o build pinado. Para o 2.0, use --de <pasta plugins | zip> de um Studio 2.0.0.9 (Voyager) ou 2.0.0.2.`
     );
   }
   const total = def.jars.reduce((s, j) => s + j.bytes, 0);
