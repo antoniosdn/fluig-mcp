@@ -444,6 +444,9 @@ que exporta o ECM30 do servidor (só leitura). O fluxo para nova versão fica: `
   `E_IMPORTADOR_NOME_INVALIDO`, `E_PROCESS_ID` e `E_VERSAO` continuam iguais. `E_IMPORTADOR_IDA_E_VOLTA` é
   novo: o gerador TS não regenera o ECM30 do `.process` importado. Qualquer outro código vira
   `E_IMPORTADOR_FALHOU`.
+- **processId com acento:** o renderizador de SVG do vendor 3.0.1 recusa esse processId. A importação grava o
+  `.process`, os scripts e o ECM30 com o aviso `W_SVG_FALHOU`, sem SVG. `regenerar` e `fluig_flow_deploy` ainda
+  recusam esse processo.
 - **Nome de evento perigoso:** um `eventId` do ECM30 com `/`, `\`, `..`, caractere de controle ou proibido no
   Windows vira nome de arquivo de script. Por isso ele recusa a importação antes de qualquer importador rodar,
   nos três modos (`E_IMPORTADOR_NOME_INVALIDO`).

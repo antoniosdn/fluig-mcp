@@ -378,7 +378,13 @@ async function produzirTs(xml, { dir, processId, versaoAlvo, servidor, opcoes })
   await mkdir(dir, { recursive: true });
   const entrada = join(dir, 'entrada.ecm30.xml');
   await writeFile(entrada, xml, 'utf8');
-  const args = [caminhoCliImportador(), 'import', entrada, '--fluig-version', versaoAlvo, '--server-id', servidor];
+  let cli;
+  try {
+    cli = caminhoCliImportador();
+  } catch (e) {
+    throw new ErroFluxo('E_VENDOR', e.message);
+  }
+  const args = [cli, 'import', entrada, '--fluig-version', versaoAlvo, '--server-id', servidor];
   let stdout;
   try {
     stdout = (await executar(process.execPath, args, { ...OPCOES_EXECUCAO, cwd: dir })).stdout;
@@ -454,8 +460,8 @@ async function compararImportadores(xml, ctx) {
   try {
     ts = await produzirTs(xml, { ...ctx, dir: join(tmp, 'fluiggers') });
   } catch (e) {
-    if (!(e instanceof ErroFluxo)) throw e;
-    erroTs = e;
+    // no comparar, nenhuma falha do TS pode impedir a importação pelo Studio
+    erroTs = e instanceof ErroFluxo ? e : new ErroFluxo('E_IMPORTADOR_FALHOU', `O importador TS falhou: ${(e && e.message) || e}`);
   }
   const t1 = Date.now();
   let st = null;
@@ -624,6 +630,8 @@ export async function importarEcm30(xml, opcoes = {}) {
         java,
         executar,
         agora: () => carimbo,
+        // o SVG não é portão: falha do renderizador (processId com acento) vira W_SVG_FALHOU e a importação segue
+        svgOpcional: true,
         _tabela: opcoes._tabela,
         _dirPonte: opcoes._dirPonte,
       });
@@ -657,7 +665,7 @@ export async function importarEcm30(xml, opcoes = {}) {
         scripts: (await listarArquivos(join(dirSaidaWf, 'scripts'))).map((nome) => ({ nome, conteudo: readFileSync(join(dirSaidaWf, 'scripts', nome), 'utf8') })),
         literais: (await listarArquivos(join(dirSaidaWf, 'literals'))).map((nome) => ({ nome, conteudo: readFileSync(join(dirSaidaWf, 'literals', nome), 'utf8') })),
         ecm30: rg ? { caminho: null, conteudo: rg.ecm30.conteudo, bytes: rg.ecm30.bytes } : null,
-        svg: rg ? { caminho: null, conteudo: rg.svg.conteudo, bytes: rg.svg.bytes } : null,
+        svg: rg && rg.svg ? { caminho: null, conteudo: rg.svg.conteudo, bytes: rg.svg.bytes } : null,
         conversor: rg ? rg.conversor : null,
         avisos: [...avisos, ...(rg ? rg.avisos : [])],
       };
@@ -698,7 +706,7 @@ export async function importarEcm30(xml, opcoes = {}) {
     let rgProjeto;
     try {
       if ([...scripts, ...literais].every((a) => a.acao !== 'mantido')) {
-        const g = await gravarRecursos(join(dirWf, '.resources'), processId, Buffer.from(rg.ecm30.conteudo, 'utf8'), Buffer.from(rg.svg.conteudo, 'utf8'), { agora: () => carimbo });
+        const g = await gravarRecursos(join(dirWf, '.resources'), processId, Buffer.from(rg.ecm30.conteudo, 'utf8'), rg.svg ? Buffer.from(rg.svg.conteudo, 'utf8') : null, { agora: () => carimbo });
         rgProjeto = { ...g, conversor: rg.conversor, avisos: rg.avisos };
       } else {
         rgProjeto = await regen(caminhoProcess);
@@ -715,7 +723,7 @@ export async function importarEcm30(xml, opcoes = {}) {
       scripts,
       literais,
       ecm30: { caminho: rgProjeto.ecm30.caminho, conteudo: rgProjeto.ecm30.conteudo, bytes: rgProjeto.ecm30.bytes, alterado: rgProjeto.ecm30.alterado, backup: rgProjeto.ecm30.backup },
-      svg: { caminho: rgProjeto.svg.caminho, conteudo: rgProjeto.svg.conteudo, bytes: rgProjeto.svg.bytes, alterado: rgProjeto.svg.alterado },
+      svg: rgProjeto.svg ? { caminho: rgProjeto.svg.caminho, conteudo: rgProjeto.svg.conteudo, bytes: rgProjeto.svg.bytes, alterado: rgProjeto.svg.alterado } : null,
       conversor: rgProjeto.conversor,
       avisos: [...avisos, ...rgProjeto.avisos],
     };

@@ -29,6 +29,10 @@ versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Importar processo com acento no processId falhava no SVG: o renderizador do vendor 3.0.1 recusa esse
+  processId. Na importação, o SVG deixa de ser portão (`regenerar` com `svgOpcional`). A falha vira o aviso
+  `W_SVG_FALHOU`, e o `.process`, os scripts e o ECM30 são gravados. `regenerar` e `fluig_flow_deploy`
+  continuam recusando esse processo.
 - README: a frase "a importação pela extensão Fluiggers renumera" estava errada. A extensão publicada não tem
   importador; quem renumerava era o caminho antigo do próprio mcp-fluig (ECM30 → spec v1 → `.process`).
 

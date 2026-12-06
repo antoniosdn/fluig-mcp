@@ -209,6 +209,13 @@ test('comparar com o Studio diferente: W_IMPORTADOR_DIVERGE, grava o do Studio e
     const r3 = await importarEcm30(xml, { ...base, sobrescrever: true, _executarTs: recusa, executar: javaFalso({ processo: ts.texto, scripts: ts.scripts, json: { formId: ts.formId } }).executar });
     assert.equal(r3.gravado, 'studio');
     assert.match(r3.comparacao.diferencas[0].detalhe, /importador TS recusou \(E_IMPORTADOR_IDS\)/);
+    // falha inesperada do TS (exceção comum) também não impede o Studio
+    const quebra = async () => {
+      throw new TypeError('bug');
+    };
+    const r4 = await importarEcm30(xml, { ...base, sobrescrever: true, _executarTs: quebra, executar: javaFalso({ processo: ts.texto, scripts: ts.scripts, json: { formId: ts.formId } }).executar });
+    assert.equal(r4.gravado, 'studio');
+    assert.match(r4.comparacao.diferencas[0].detalhe, /E_IMPORTADOR_FALHOU/);
   } finally {
     limpar(c.cache, projeto);
   }
@@ -267,6 +274,22 @@ test('flowImport: repassa importador e devolve comparacao; fluiggers roda sem Ja
     assert.equal(r.process.caminho, join(projeto, 'workflow', 'diagrams', 'rpa.process'));
     assert.match(readFileSync(r.process.caminho, 'utf8'), /serverId="teste"/);
     assert.ok(r.ecm30.caminho.endsWith('rpa.ecm30.xml'));
+  } finally {
+    limpar(projeto);
+  }
+});
+
+test('processId com acento: o renderizador do vendor 3.0.1 recusa o SVG; a importação segue com W_SVG_FALHOU', async () => {
+  const projeto = tmp();
+  try {
+    const xml = fixture('medicao_contrato').replaceAll('<processId>medicao_contrato</processId>', '<processId>medição_contrato</processId>');
+    const r = await importarEcm30(xml, { importador: 'fluiggers', projeto, executar: semJava });
+    assert.equal(r.processId, 'medição_contrato');
+    assert.ok(r.avisos.some((a) => a.codigo === 'W_SVG_FALHOU'), r.avisos.map((a) => a.codigo).join(','));
+    assert.equal(r.svg, null);
+    assert.ok(existsSync(join(projeto, 'workflow', 'diagrams', 'medição_contrato.process')));
+    assert.deepEqual(numerosDoXml(readFileSync(r.ecm30.caminho, 'utf8')), numerosDoXml(xml));
+    assert.ok(!existsSync(join(projeto, 'workflow', '.resources', 'medição_contrato.processimage.svg')));
   } finally {
     limpar(projeto);
   }
