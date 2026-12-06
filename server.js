@@ -1234,7 +1234,7 @@ const TOOLS = [
       versaoAlvo: { type: 'string', enum: ['1.8.2', '2.0'], description: 'versão do Fluig para a qual o ECM30 será gerado' },
       projeto: str('caminho absoluto da raiz do projeto Fluig (pasta que tem ou terá workflow/); sem ele nada é gravado'),
       sobrescrever: { type: 'boolean', description: 'permite sobrescrever um .process existente e diferente (o atual vai para workflow/.resources/.backups)' },
-      conversor: { type: 'string', enum: ['auto', 'fluiggers', 'oficial', 'proprio'], description: 'auto (padrão) = fluiggers: gerador TS da Fluiggers, sem Java nem Studio. oficial: conversor do Studio (Java + fluig-mcp instalar-conversor), só para comparar. proprio: gerador antigo da spec v1' },
+      conversor: { type: 'string', enum: ['auto', 'fluiggers', 'proprio'], description: 'auto (padrão) = fluiggers: gerador TS da Fluiggers, sem Java nem Studio. proprio: gerador antigo da spec v1 (plano B)' },
       incluirConteudo: { type: 'boolean', description: 'devolve o conteúdo dos três arquivos (padrão: true sem projeto, false com projeto)' },
       modeloProcessId: str('ignorado (aviso W_MODELO_IGNORADO)'),
       origem: { type: 'object', description: 'ignorado (aviso W_ORIGEM_IGNORADA)' },
@@ -1247,7 +1247,7 @@ const TOOLS = [
     inputSchema: S({
       processo: str('caminho absoluto de <projeto>/workflow/diagrams/<processo>.process'),
       versaoAlvo: { type: 'string', enum: ['1.8.2', '2.0'], description: 'versão do Fluig para a qual o ECM30 será gerado' },
-      conversor: { type: 'string', enum: ['auto', 'fluiggers', 'oficial', 'proprio'], description: 'auto (padrão) = fluiggers: gerador TS da Fluiggers, sem Java nem Studio. oficial: conversor do Studio (Java + fluig-mcp instalar-conversor), só para comparar. proprio: gerador antigo da spec v1' },
+      conversor: { type: 'string', enum: ['auto', 'fluiggers', 'proprio'], description: 'auto (padrão) = fluiggers: gerador TS da Fluiggers, sem Java nem Studio. proprio: gerador antigo da spec v1 (plano B)' },
       incluirConteudo: { type: 'boolean', description: 'devolve também o conteúdo (padrão false)' },
     }, ['processo', 'versaoAlvo']),
     handler: async (args) => flowRegenerate(client, args),
@@ -1263,13 +1263,12 @@ const TOOLS = [
   },
   {
     name: 'fluig_flow_import',
-    description: 'Importa um processo do servidor como o Fluig Studio faz ("importar processo"): exporta o XML ECM30 e monta o .process com os ids iguais aos números do servidor (task30, flow31), raias, scripts de evento e literais. Use para fazer uma nova versão de um processo existente sem renumerar: importar → editar o .process → fluig_flow_deploy com processo e novo=false. Só lê o servidor. Grava em disco só com projeto (caminho absoluto; não sobrescreve um .process ou script diferente sem sobrescrever=true, com backup); sem projeto devolve o conteúdo. importador: "comparar" (padrão, período de comparação) roda o importador TS da Fluiggers (sem Java) e o do Studio, grava o do Studio e devolve comparacao {igual, diferencas}; havendo diferença, avisa W_IMPORTADOR_DIVERGE (relate ao usuário; não repita com outro modo); sem Studio/Java, grava o TS com W_IMPORTADOR_SEM_GABARITO; com o Studio caindo (timeout, JVM), grava o TS com W_IMPORTADOR_STUDIO_FALHOU, que não é divergência. "fluiggers": só o TS, sem Java. "oficial": só o Studio (exige fluig-mcp instalar-conversor e Java 8+ x64).',
+    description: 'Importa um processo do servidor como o Fluig Studio faz ("importar processo"): exporta o XML ECM30 e monta o .process com os ids iguais aos números do servidor (task30, flow31), raias, scripts de evento e literais. Use para fazer uma nova versão de um processo existente sem renumerar: importar → editar o .process → fluig_flow_deploy com processo e novo=false. Só lê o servidor. Grava em disco só com projeto (caminho absoluto; não sobrescreve um .process ou script diferente sem sobrescrever=true, com backup); sem projeto devolve o conteúdo. O importador é o do fork da Fluiggers em TypeScript, sem Java nem Studio; ECM30 e SVG saem do gerador TS.',
     inputSchema: S({
       processId: str('id do processo'),
       version: num('versão específica (opcional; padrão = versão corrente)'),
-      versaoAlvo: { type: 'string', enum: ['1.8.2', '2.0'], description: 'versão do Fluig: escolhe o Studio do importador e do ECM30 regenerado' },
+      versaoAlvo: { type: 'string', enum: ['1.8.2', '2.0'], description: 'versão do Fluig do .process importado e do ECM30 regenerado' },
       projeto: str('caminho absoluto da raiz do projeto Fluig (pasta que tem ou terá workflow/); sem ele nada é gravado'),
-      importador: { type: 'string', enum: ['comparar', 'fluiggers', 'oficial'], description: 'comparar (padrão): TS e Studio lado a lado, grava o do Studio; fluiggers: só o TS, sem Java; oficial: só o Studio' },
       sobrescrever: { type: 'boolean', description: 'permite trocar .process, scripts e literais locais diferentes do servidor (os atuais vão para workflow/.resources/.backups)' },
       incluirConteudo: { type: 'boolean', description: 'devolve o conteúdo dos arquivos (padrão: true sem projeto, false com projeto)' },
     }, ['processId', 'versaoAlvo']),
@@ -1283,7 +1282,7 @@ const TOOLS = [
       processo: str('caminho absoluto de <projeto>/workflow/diagrams/<x>.process (use spec OU processo)'),
       versaoAlvo: { type: 'string', enum: ['1.8.2', '2.0'], description: 'versão do Fluig para a qual o ECM30 será gerado' },
       novo: { type: 'boolean', description: 'true = processo novo; false = nova versão de processo existente' },
-      conversor: { type: 'string', enum: ['auto', 'fluiggers', 'oficial', 'proprio'], description: 'auto (padrão) = fluiggers: gerador TS da Fluiggers, sem Java nem Studio. oficial: conversor do Studio (Java + fluig-mcp instalar-conversor), só para comparar. proprio: gerador antigo da spec v1' },
+      conversor: { type: 'string', enum: ['auto', 'fluiggers', 'proprio'], description: 'auto (padrão) = fluiggers: gerador TS da Fluiggers, sem Java nem Studio. proprio: gerador antigo da spec v1 (plano B)' },
       confirm: { type: 'boolean', description: 'obrigatório true: publica versão de processo no servidor' },
     }, ['versaoAlvo', 'novo', 'confirm']),
     handler: async (args) => flowDeploy(client, args),
@@ -1341,8 +1340,7 @@ Uso:
   fluig-mcp --help      Mostra esta mensagem.
   fluig-mcp regenerar <arquivo.process> [1.8.2|2.0]   Regenera o ECM30 e o SVG de um .process (sem credencial, sem Java).
   fluig-mcp gerar <spec.json> --projeto <pasta> [1.8.2|2.0]   Gera .process + ECM30 + SVG de uma spec v1 (sem credencial).
-  fluig-mcp instalar-conversor --de <pasta plugins | zip> | --baixar 1.8.2.0   Instala o conversor e o importador do Studio no cache local (só para importar).
-  fluig-mcp importar <arquivo.ecm30.xml> --projeto <pasta> [1.8.2|2.0]   Monta o .process de um ECM30 como o Studio, sem renumerar (sem credencial).
+  fluig-mcp importar <arquivo.ecm30.xml> --projeto <pasta> [1.8.2|2.0]   Monta o .process de um ECM30 como o Studio, sem renumerar (sem credencial, sem Java).
   fluig-mcp bpmn <comando> [...]   CLI fluig-bpmn embutida: lê, edita, valida e desenha .process (sem credencial; fluig-mcp bpmn help).
 
 Ambiente (nenhum tem default — veja .env.example):

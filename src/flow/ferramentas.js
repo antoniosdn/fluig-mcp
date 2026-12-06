@@ -144,16 +144,7 @@ export async function flowValidate(client, args) {
   return { ok: erros.length === 0, versaoAlvo, versaoServidor: sv.versao || null, erros, avisos };
 }
 
-/**
- * Ganchos de teste (Java e tabela de conversor falsos). Vêm só do 3º parâmetro das funções, que o server.js
- * não preenche; nunca de `args`, que a MCP repassa sem filtro.
- */
-function ganchos(internos) {
-  const i = internos || {};
-  return { executar: i.executar, java: i.java, _tabela: i._tabela, _dirPonte: i._dirPonte };
-}
-
-const CONVERSORES_ARG = ['auto', 'fluiggers', 'oficial', 'proprio'];
+const CONVERSORES_ARG = ['auto', 'fluiggers', 'proprio'];
 
 function conferirConversor(conversor) {
   if (conversor === undefined || conversor === null) return 'auto';
@@ -189,8 +180,6 @@ export async function flowGenerate(client, args, internos = {}) {
     sobrescrever: args.sobrescrever === true,
     conversor,
     lookups: criarLookups(client),
-    cache: args.cache,
-    ...ganchos(internos),
   });
   avisos.push(...(r.avisos || []));
   const sv = await tentarVersao(client);
@@ -237,7 +226,7 @@ export async function flowGenerate(client, args, internos = {}) {
 /** Regenera ECM30 e SVG de um `.process` existente (depois de editá-lo no VS Code). Não toca o servidor. */
 export async function flowRegenerate(client, args, internos = {}) {
   const conversor = conferirConversor(args.conversor);
-  const r = await regenerar(args.processo, { versao: args.versaoAlvo, conversor, cache: args.cache, ...ganchos(internos) });
+  const r = await regenerar(args.processo, { versao: args.versaoAlvo, conversor });
   const incluir = args.incluirConteudo === true;
   return {
     ok: true,
@@ -252,8 +241,8 @@ export async function flowRegenerate(client, args, internos = {}) {
 
 /**
  * Importa um processo do servidor como o Studio faz (ids = números do servidor). Lê o ECM30 e grava só em
- * disco local, com `projeto`; sem ele, devolve o conteúdo. `importador`: comparar (padrão até a Etapa 7 do
- * plano-importador-ts.md), fluiggers (só o TS, sem Java) ou oficial (só o Studio). Ganchos de teste só por `internos`.
+ * disco local, com `projeto`; sem ele, devolve o conteúdo. Importador TS do fork da Fluiggers, sem Java. O gancho de
+ * teste (`_executarTs`) vem só de `internos`, que o server.js não preenche; nunca de `args`.
  */
 export async function flowImport(client, args, internos = {}) {
   const { processId, version } = args;
@@ -263,22 +252,10 @@ export async function flowImport(client, args, internos = {}) {
   const r = await importarEcm30(xml, {
     processId,
     versaoAlvo: args.versaoAlvo,
-    importador: args.importador,
     projeto: args.projeto,
     sobrescrever: args.sobrescrever === true,
     servidor: args.env || 'fluig-mcp',
-    registro: i.registro,
     _executarTs: i._executarTs,
-    cache: args.cache,
-    executar: i.executar,
-    java: i.java,
-    javaImportador: i.javaImportador,
-    plataforma: i.plataforma,
-    _tabela: i._tabela,
-    _tabelaImportador: i._tabelaImportador,
-    _dirPonte: i._dirPonte,
-    _dirPonteImportador: i._dirPonteImportador,
-    _hashesPonteImportador: i._hashesPonteImportador,
   });
   const incluir = args.incluirConteudo === true || !args.projeto;
   const semConteudo = (s) => (incluir ? s : Object.fromEntries(Object.entries(s).filter(([k]) => k !== 'conteudo')));
@@ -296,9 +273,6 @@ export async function flowImport(client, args, internos = {}) {
     version: version !== undefined && version !== null ? version : 'corrente',
     versaoAlvo: args.versaoAlvo,
     importador: r.importador,
-    gravado: r.gravado,
-    versaoStudio: r.versaoStudio,
-    ...(r.comparacao ? { comparacao: r.comparacao } : {}),
     ids: r.ids,
     formId: r.formId,
     process: arquivo(r.process),
@@ -307,7 +281,6 @@ export async function flowImport(client, args, internos = {}) {
     ecm30: arquivo(r.ecm30),
     svg: arquivo(r.svg),
     conversor: r.conversor,
-    java: r.java,
     avisos: r.avisos,
   };
 }
@@ -410,7 +383,7 @@ export async function flowDeploy(client, args, internos = {}) {
   let avisos;
   let xmlServidor = null; // versão corrente no servidor, só para novo=false
   if (spec) {
-    const r = await gerarArtefatos(spec, { versaoAlvo: args.versaoAlvo, conversor, lookups: criarLookups(client), cache: args.cache, ...ganchos(internos) });
+    const r = await gerarArtefatos(spec, { versaoAlvo: args.versaoAlvo, conversor, lookups: criarLookups(client) });
     if (!r.ok) return { publicado: false, motivo: 'spec com erro', erros: r.erros, avisos: r.avisos };
     avisos = r.avisos || [];
     if (avisos.some((a) => BLOQUEIAM.includes(a.codigo))) {
@@ -421,7 +394,7 @@ export async function flowDeploy(client, args, internos = {}) {
     processId = spec.processId;
     info = r.conversor;
   } else {
-    const r = await regenerar(args.processo, { versao: args.versaoAlvo, conversor, cache: args.cache, ...ganchos(internos) });
+    const r = await regenerar(args.processo, { versao: args.versaoAlvo, conversor });
     avisos = r.avisos.filter((a) => !AVISOS_DO_PLANO_B_REDUNDANTES.includes(a.codigo));
     ecm30 = r.ecm30.conteudo;
     svg = r.svg.conteudo;

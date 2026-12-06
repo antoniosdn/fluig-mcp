@@ -1,12 +1,11 @@
-import { test, after } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gerarArtefatos } from '../src/flow/artefatos.js';
 import { lerDefinicao } from '../src/flow/definicao.js';
-import { instalarConversor } from '../src/flow/conversor.js';
-import { pastaPlugins, tabelaFalsa } from './_conversor-falso.js';
+import { importarEcm30 } from '../src/flow/importar.js';
 import {
   compararVersoes,
   versaoServidor,
@@ -158,11 +157,8 @@ test('flowValidate: spec como texto JSON; texto inválido lança', async () => {
 });
 
 /* 5 */
-// conversor 'proprio' + cache vazio: os testes não dependem do Studio instalado na máquina
-// cache vazio único do arquivo (plano B sem Studio), removido no fim
-const CACHE_VAZIO = mkdtempSync(join(tmpdir(), 'cache-vazio-'));
-after(() => rmSync(CACHE_VAZIO, { recursive: true, force: true }));
-const GEN = (extra = {}) => ({ spec: SPEC(), versaoAlvo: '2.0', conversor: 'proprio', cache: CACHE_VAZIO, ...extra });
+// conversor 'proprio' (plano B): saída estável e independente do gerador TS
+const GEN = (extra = {}) => ({ spec: SPEC(), versaoAlvo: '2.0', conversor: 'proprio', ...extra });
 
 test('flowGenerate: devolve process, ecm30 e svg com conteúdo, xml = ECM30, e não grava nem publica', async () => {
   const c = clienteFalso();
@@ -246,7 +242,7 @@ const XML_SERVIDOR =
 // mesmo processo sem categoria: o plano B (conversor próprio) não leva categoria, então só ele passa na trava
 const XML_SERVIDOR_SEM_CATEGORIA = XML_SERVIDOR.replace('<categoryId>Compras</categoryId>', '<categoryId></categoryId>');
 
-const ENTRADA = (extra = {}) => ({ env: 'teste', spec: SPEC(), versaoAlvo: '2.0', novo: true, confirm: true, conversor: 'proprio', cache: CACHE_VAZIO, ...extra });
+const ENTRADA = (extra = {}) => ({ env: 'teste', spec: SPEC(), versaoAlvo: '2.0', novo: true, confirm: true, conversor: 'proprio', ...extra });
 
 test('flowDeploy: env prod ou client.isProd lança sem tocar o cliente', async () => {
   const c = clienteFalso();
@@ -316,12 +312,12 @@ test('flowDeploy: spec com novo=false é recusada sem tocar o cliente (spec é s
 
 test('flowGenerate: processo que já existe no servidor gera com o aviso W_PROCESSO_EXISTENTE; inexistente, sem aviso', async () => {
   const existe = clienteFalso({ xmlExport: XML_SERVIDOR });
-  const r = await flowGenerate(existe, { spec: SPEC(), versaoAlvo: '2.0', conversor: 'proprio', cache: CACHE_VAZIO });
+  const r = await flowGenerate(existe, { spec: SPEC(), versaoAlvo: '2.0', conversor: 'proprio' });
   assert.equal(r.ok, true);
   assert.ok(codigos(r.avisos).includes('W_PROCESSO_EXISTENTE'));
   assert.equal(quantas(existe, 'deployProcess'), 0);
   const naoExiste = clienteFalso({ falhas: { modelo: new Error('processo não encontrado') } });
-  const r2 = await flowGenerate(naoExiste, { spec: SPEC(), versaoAlvo: '2.0', conversor: 'proprio', cache: CACHE_VAZIO });
+  const r2 = await flowGenerate(naoExiste, { spec: SPEC(), versaoAlvo: '2.0', conversor: 'proprio' });
   assert.equal(r2.ok, true);
   assert.ok(!codigos(r2.avisos).includes('W_PROCESSO_EXISTENTE'));
 });
@@ -337,10 +333,9 @@ test('flowDeploy: nenhuma entrada ou as duas lançam sem tocar o cliente', async
 test('flowDeploy: sucesso com processo (projeto montado pelo gerarArtefatos) publica o mesmo ECM30 e SVG', async () => {
   const projeto = mkdtempSync(join(tmpdir(), 'proj-deploy-'));
   try {
-    const cache = CACHE_VAZIO;
-    const g = await gerarArtefatos(SPEC(), { versaoAlvo: '2.0', projeto, conversor: 'proprio', cache });
+    const g = await gerarArtefatos(SPEC(), { versaoAlvo: '2.0', projeto, conversor: 'proprio' });
     const c = clienteFalso();
-    const r = await flowDeploy(c, ENTRADA({ spec: undefined, processo: g.process.caminho, cache }));
+    const r = await flowDeploy(c, ENTRADA({ spec: undefined, processo: g.process.caminho }));
     assert.equal(r.publicado, true, JSON.stringify(r));
     assert.equal(r.processId, 'proc_teste');
     const d = c.chamadas.find((x) => x.fn === 'deployProcess');
@@ -355,10 +350,9 @@ test('flowDeploy: sucesso com processo (projeto montado pelo gerarArtefatos) pub
 test('flowDeploy: com processo, papel inexistente bloqueia', async () => {
   const projeto = mkdtempSync(join(tmpdir(), 'proj-deploy-'));
   try {
-    const cache = CACHE_VAZIO;
-    const g = await gerarArtefatos(SPEC(), { versaoAlvo: '2.0', projeto, conversor: 'proprio', cache });
+    const g = await gerarArtefatos(SPEC(), { versaoAlvo: '2.0', projeto, conversor: 'proprio' });
     const c = clienteFalso({ papeis: ['outro'] });
-    const r = await flowDeploy(c, ENTRADA({ spec: undefined, processo: g.process.caminho, cache }));
+    const r = await flowDeploy(c, ENTRADA({ spec: undefined, processo: g.process.caminho }));
     assert.equal(r.publicado, false);
     assert.equal(quantas(c, 'deployProcess'), 0);
   } finally {
@@ -369,15 +363,14 @@ test('flowDeploy: com processo, papel inexistente bloqueia', async () => {
 test('flowRegenerate: devolve caminhos e alterado; segunda vez sem mudança', async () => {
   const projeto = mkdtempSync(join(tmpdir(), 'proj-regen-'));
   try {
-    const cache = CACHE_VAZIO;
-    const g = await gerarArtefatos(SPEC(), { versaoAlvo: '2.0', projeto, conversor: 'proprio', cache });
-    const r = await flowRegenerate(clienteFalso(), { processo: g.process.caminho, versaoAlvo: '2.0', conversor: 'proprio', cache });
+    const g = await gerarArtefatos(SPEC(), { versaoAlvo: '2.0', projeto, conversor: 'proprio' });
+    const r = await flowRegenerate(clienteFalso(), { processo: g.process.caminho, versaoAlvo: '2.0', conversor: 'proprio' });
     assert.equal(r.ok, true);
     assert.equal(r.ecm30.caminho, g.ecm30.caminho);
     assert.equal(r.ecm30.alterado, false);
     assert.equal(r.svg.alterado, false);
     assert.equal(r.ecm30.conteudo, undefined);
-    const com = await flowRegenerate(clienteFalso(), { processo: g.process.caminho, versaoAlvo: '2.0', conversor: 'proprio', cache, incluirConteudo: true });
+    const com = await flowRegenerate(clienteFalso(), { processo: g.process.caminho, versaoAlvo: '2.0', conversor: 'proprio', incluirConteudo: true });
     assert.equal(com.ecm30.conteudo, g.ecm30.conteudo);
   } finally {
     rmSync(projeto, { recursive: true, force: true });
@@ -408,7 +401,7 @@ test('flowDeploy: novo=true envia o ECM30 gerado sem aplicar a definição', asy
   const r = await flowDeploy(c, ENTRADA({ novo: true }));
   assert.equal(r.publicado, true, JSON.stringify(r));
   const d = c.chamadas.find((x) => x.fn === 'deployProcess');
-  const gerado = await gerarArtefatos(SPEC(), { versaoAlvo: '2.0', conversor: 'proprio', cache: CACHE_VAZIO });
+  const gerado = await gerarArtefatos(SPEC(), { versaoAlvo: '2.0', conversor: 'proprio' });
   assert.equal(d.xml, gerado.ecm30.conteudo);
   assert.equal(quantas(c, 'exportProcessXml'), 0);
 });
@@ -416,7 +409,7 @@ test('flowDeploy: novo=true envia o ECM30 gerado sem aplicar a definição', asy
 
 async function processoGerado(spec, geral) {
   const projeto = mkdtempSync(join(tmpdir(), 'proj-deploy-'));
-  const g = await gerarArtefatos(spec, { versaoAlvo: '2.0', projeto, conversor: 'proprio', cache: CACHE_VAZIO, geral });
+  const g = await gerarArtefatos(spec, { versaoAlvo: '2.0', projeto, conversor: 'proprio', geral });
   return { projeto, g };
 }
 
@@ -476,34 +469,18 @@ test('flowDeploy: erro do SOAP sobe', async () => {
   await assert.rejects(() => flowDeploy(c, ENTRADA()), /SOAP caiu/);
 });
 
-/* Deploy com processo que tem elemento fora da v1 (conversor oficial falso devolve um ECM30 com um timer) */
+/* Deploy com processo que tem elemento fora da v1: o rpa importado (atribuição fora da v1, papel admin) */
 async function cenarioForaDaV1() {
   const raiz = mkdtempSync(join(tmpdir(), 'fora-v1-'));
-  const cache = join(raiz, 'cache');
-  const fonte = join(raiz, 'fonte');
-  const projeto = join(raiz, 'projeto');
-  mkdirSync(projeto, { recursive: true });
-  const t = tabelaFalsa();
-  const tabela = { '1.8.2.0': t['9.9.9.9'], '2.0.0.2': t['8.8.8.8'] };
-  pastaPlugins(fonte);
-  await instalarConversor({ de: fonte, cache, tabela });
-  const g = await gerarArtefatos(SPEC(), { versaoAlvo: '2.0', projeto, conversor: 'proprio', cache: CACHE_VAZIO });
-  // o fim (bpmnType 60) vira espera/timer (32): fora da v1
-  const ecm30 = g.ecm30.conteudo.replace('<bpmnType>60</bpmnType>', '<bpmnType>32</bpmnType>');
-  assert.notEqual(ecm30, g.ecm30.conteudo);
-  const executar = async (arquivo, args) => {
-    if (args[0] === '-version') return { stdout: '', stderr: 'openjdk version "21"' };
-    writeFileSync(args[args.indexOf('Ecm30Bridge') + 2], ecm30);
-    return { stdout: '', stderr: '' };
-  };
-  return { raiz, cache, tabela, executar, processo: g.process.caminho };
+  const r = await importarEcm30(fixture('rpa'), { versaoAlvo: '2.0', projeto: raiz });
+  return { raiz, processo: r.process.caminho };
 }
 
 test('flowDeploy com processo fora da v1 e papel inexistente → publicado:false, sem deployProcess', async () => {
   const x = await cenarioForaDaV1();
   try {
     const c = clienteFalso({ papeis: ['outro'] });
-    const r = await flowDeploy(c, ENTRADA({ spec: undefined, processo: x.processo, conversor: 'oficial', cache: x.cache }), { _tabela: x.tabela, executar: x.executar, java: '/falso/bin/java' });
+    const r = await flowDeploy(c, ENTRADA({ spec: undefined, processo: x.processo, conversor: 'auto' }));
     assert.equal(r.publicado, false, JSON.stringify(r));
     assert.match(r.motivo, /não conferido/);
     assert.ok(codigos(r.erros).includes('E_PAPEL_INEXISTENTE'));
@@ -516,40 +493,44 @@ test('flowDeploy com processo fora da v1 e papel inexistente → publicado:false
 test('flowDeploy com processo fora da v1 e papel existente → publica; os achados do validarSpec viram aviso', async () => {
   const x = await cenarioForaDaV1();
   try {
-    const c = clienteFalso();
-    const r = await flowDeploy(c, ENTRADA({ spec: undefined, processo: x.processo, conversor: 'oficial', cache: x.cache }), { _tabela: x.tabela, executar: x.executar, java: '/falso/bin/java' });
+    const c = clienteFalso({ papeis: ['admin'] });
+    const r = await flowDeploy(c, ENTRADA({ spec: undefined, processo: x.processo, conversor: 'auto' }));
     assert.equal(r.publicado, true, JSON.stringify(r));
+    assert.equal(r.conversor.tipo, 'fluiggers');
     assert.equal(quantas(c, 'deployProcess'), 1);
-    assert.ok(r.avisos.length > 0);
+    assert.ok(codigos(r.avisos).includes('W_LEITOR_ATRIBUICAO_FORA_V1'), codigos(r.avisos).join(','));
   } finally {
     rmSync(x.raiz, { recursive: true, force: true });
   }
 });
 
-test('java, _tabela e executar em args são ignorados (só valem em internos)', async () => {
-  const x = await cenarioForaDaV1();
+test('conversor "oficial" saiu: flowRegenerate, flowGenerate e flowDeploy recusam sem tocar o cliente', async () => {
+  const { projeto, g } = await processoGerado(SPEC());
+  try {
+    const c = clienteFalso();
+    await assert.rejects(() => flowRegenerate(c, { processo: g.process.caminho, versaoAlvo: '2.0', conversor: 'oficial' }), /conversor "oficial" inválido; use auto, fluiggers, proprio/);
+    await assert.rejects(() => flowGenerate(c, GEN({ conversor: 'oficial' })), /conversor "oficial" inválido/);
+    await assert.rejects(() => flowDeploy(c, ENTRADA({ conversor: 'oficial' })), /conversor "oficial" inválido/);
+    assert.deepEqual(c.chamadas, []);
+  } finally {
+    rmSync(projeto, { recursive: true, force: true });
+  }
+});
+
+test('java, _tabela, cache e executar em args ou internos não mudam nada: flowRegenerate roda o gerador TS', async () => {
+  const { projeto, g } = await processoGerado(SPEC());
   try {
     const chamadas = [];
-    const executarDeArgs = async () => {
-      chamadas.push('args');
+    const executar = async () => {
+      chamadas.push('executar');
       return { stdout: '', stderr: '' };
     };
-    const c = clienteFalso();
-    // tabela falsa só em args: a embutida vale, e o cache falso não confere com ela
-    await assert.rejects(
-      () => flowDeploy(c, ENTRADA({ spec: undefined, processo: x.processo, conversor: 'oficial', cache: x.cache, _tabela: x.tabela, executar: executarDeArgs, java: '/arbitrario/java' })),
-      (e) => typeof e.codigo === 'string' && /^E_/.test(e.codigo)
-    );
-    assert.deepEqual(chamadas, [], 'o executar de args não pode ser chamado');
-    assert.equal(quantas(c, 'deployProcess'), 0);
-    // mesma coisa em flowRegenerate
-    await assert.rejects(() => flowRegenerate(c, { processo: x.processo, versaoAlvo: '2.0', conversor: 'oficial', cache: x.cache, _tabela: x.tabela, executar: executarDeArgs, java: '/arbitrario/java' }));
-    assert.deepEqual(chamadas, []);
-    // e com internos corretos o mesmo cenário funciona
-    const ok = await flowRegenerate(c, { processo: x.processo, versaoAlvo: '2.0', conversor: 'oficial', cache: x.cache }, { _tabela: x.tabela, executar: x.executar, java: '/falso/bin/java' });
-    assert.equal(ok.conversor.tipo, 'oficial');
+    const lixo = { _tabela: {}, executar, java: '/arbitrario/java', cache: '/nao/existe' };
+    const r = await flowRegenerate(clienteFalso(), { processo: g.process.caminho, versaoAlvo: '2.0', ...lixo }, lixo);
+    assert.equal(r.conversor.tipo, 'fluiggers');
+    assert.deepEqual(chamadas, [], 'nenhum executar externo é chamado');
   } finally {
-    rmSync(x.raiz, { recursive: true, force: true });
+    rmSync(projeto, { recursive: true, force: true });
   }
 });
 
@@ -578,7 +559,7 @@ for (const versaoAlvo of ['1.8.2', '2.0']) {
   test(`flowDeploy: processo com mesma categoria do servidor e plano B publica com a categoria no ECM30 (${versaoAlvo})`, async () => {
     const projeto = mkdtempSync(join(tmpdir(), 'proj-deploy-'));
     try {
-      const g = await gerarArtefatos(SPEC(), { versaoAlvo, projeto, conversor: 'proprio', cache: CACHE_VAZIO, geral: lerDefinicao(XML_SERVIDOR) });
+      const g = await gerarArtefatos(SPEC(), { versaoAlvo, projeto, conversor: 'proprio', geral: lerDefinicao(XML_SERVIDOR) });
       assert.match(readFileSync(g.process.caminho, 'utf8'), /category="Compras"/);
       const c = clienteFalso({ xmlExport: XML_SERVIDOR_COMPLETO(EXTRA_2_0) });
       const r = await flowDeploy(c, ENTRADA({ spec: undefined, processo: g.process.caminho, novo: false, conversor: 'proprio', versaoAlvo }));
@@ -631,69 +612,61 @@ test('flowDeploy: processo sem name no BpmnProcess mantém a descrição do ECM3
   }
 });
 
-test('flowDeploy: processo com conversor oficial e categoria diferente dá a dica do .process', async () => {
-  const x = await cenarioForaDaV1();
+test('flowDeploy: processo com conversor auto (gerador TS) e categoria diferente dá a dica do .process', async () => {
+  const { projeto, g } = await processoGerado(SPEC(), { ...lerDefinicao(XML_SERVIDOR), categoria: 'Outra' });
   try {
     const c = clienteFalso({ xmlExport: XML_SERVIDOR });
-    const r = await flowDeploy(c, ENTRADA({ spec: undefined, processo: x.processo, novo: false, conversor: 'oficial', cache: x.cache }), { _tabela: x.tabela, executar: x.executar, java: '/falso/bin/java' });
+    const r = await flowDeploy(c, ENTRADA({ spec: undefined, processo: g.process.caminho, novo: false, conversor: 'auto' }));
     assert.equal(r.publicado, false, JSON.stringify(r));
+    assert.equal(r.conversor.tipo, 'fluiggers');
     assert.ok(codigos(r.erros).includes('E_CATEGORIA_TROCADA'));
     assert.match(r.erros[0].mensagem, /Ajuste a categoria no \.process/);
     assert.equal(quantas(c, 'deployProcess'), 0);
   } finally {
-    rmSync(x.raiz, { recursive: true, force: true });
+    rmSync(projeto, { recursive: true, force: true });
   }
 });
 
-/** Troca o bloco de nível 1 de índice `n` (14 = ProcessFormField) de um ECM30 por `bloco`. */
-function trocarBloco(xml, n, bloco) {
-  const m = [...xml.matchAll(/^ {2}<([A-Za-z]+)(\/?)>/gm)][n];
-  const ini = m.index;
-  const fim = m[2] === '/' ? ini + m[0].length : xml.indexOf('\n  </list>', ini) + '\n  </list>'.length;
-  return xml.slice(0, ini) + bloco + xml.slice(fim);
-}
 const camposDescritores = (pares) =>
   `  <list>\n${pares.map(([id, slot]) => `    <ProcessFormField>\n      <processFormFieldPK>\n        <companyId>1</companyId>\n        <processId>proc_teste</processId>\n        <fieldId>${id}</fieldId>\n      </processFormFieldPK>\n      <fieldDescription>${id}</fieldDescription>\n      <slotId>${slot}</slotId>\n    </ProcessFormField>\n`).join('')}  </list>`;
 
+/** Grava no BpmnProcess do .process a lista de campos descritores (atributo descriptorFields), na ordem dada. */
+function comCamposDescritores(caminho, ids) {
+  const lista = ['<list>', ...ids.flatMap((id) => ['  <org.eclipse.bpmn2.impl.BpmnProcessFormField>', `    <id>${id}</id>`, `    <label>${id}</label>`, '    <cardIndex>42</cardIndex>', '  </org.eclipse.bpmn2.impl.BpmnProcessFormField>']), '</list>'].join('\n');
+  const attr = lista.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '&#xA;');
+  writeFileSync(caminho, readFileSync(caminho, 'utf8').replace('<bpmn2:BpmnProcess ', `<bpmn2:BpmnProcess descriptorFields="${attr}" `));
+}
+
 test('flowDeploy: novo=false reaplica o slotId dos campos descritores do servidor (W_SLOTS_DO_SERVIDOR)', async () => {
-  const x = await cenarioForaDaV1();
+  const { projeto, g } = await processoGerado(SPEC());
   try {
+    // o gerador numera pela ordem do .process: date0 → 1, number16 → 2
+    comCamposDescritores(g.process.caminho, ['date0', 'number16']);
     const servidor = XML_SERVIDOR_SEM_CATEGORIA.replace(/<\/list>$/, `${camposDescritores([['date0', 2], ['number16', 1]])}</list>`);
-    const executar = async (arquivo, args) => {
-      if (args[0] === '-version') return { stdout: '', stderr: 'openjdk version "21"' };
-      const g = readFileSync(join(x.processo, '..', '..', '.resources', 'proc_teste.ecm30.xml'), 'utf8');
-      writeFileSync(args[args.indexOf('Ecm30Bridge') + 2], trocarBloco(g, 14, camposDescritores([['date0', 1], ['number16', 2]])));
-      return { stdout: '', stderr: '' };
-    };
     const c = clienteFalso({ xmlExport: servidor });
-    const r = await flowDeploy(c, ENTRADA({ spec: undefined, processo: x.processo, novo: false, conversor: 'oficial', cache: x.cache }), { _tabela: x.tabela, executar, java: '/falso/bin/java' });
+    const r = await flowDeploy(c, ENTRADA({ spec: undefined, processo: g.process.caminho, novo: false, conversor: 'auto' }));
     assert.equal(r.publicado, true, JSON.stringify(r));
     assert.ok(codigos(r.avisos).includes('W_SLOTS_DO_SERVIDOR'));
     const d = c.chamadas.find((y) => y.fn === 'deployProcess');
     assert.match(d.xml, /<fieldId>date0<\/fieldId>\s*<\/processFormFieldPK>\s*<fieldDescription>date0<\/fieldDescription>\s*<slotId>2<\/slotId>/);
     assert.match(d.xml, /<fieldId>number16<\/fieldId>\s*<\/processFormFieldPK>\s*<fieldDescription>number16<\/fieldDescription>\s*<slotId>1<\/slotId>/);
 
-    // campos reordenados no .process: vale a numeração nova, com aviso
-    const reordenar = async (arquivo, args) => {
-      if (args[0] === '-version') return { stdout: '', stderr: 'openjdk version "21"' };
-      const g = readFileSync(join(x.processo, '..', '..', '.resources', 'proc_teste.ecm30.xml'), 'utf8');
-      writeFileSync(args[args.indexOf('Ecm30Bridge') + 2], trocarBloco(g, 14, camposDescritores([['number16', 1], ['date0', 2]])));
-      return { stdout: '', stderr: '' };
-    };
-    const c3 = clienteFalso({ xmlExport: servidor });
-    const r3 = await flowDeploy(c3, ENTRADA({ spec: undefined, processo: x.processo, novo: false, conversor: 'oficial', cache: x.cache }), { _tabela: x.tabela, executar: reordenar, java: '/falso/bin/java' });
+    // campos em outra ordem que a do servidor: vale a numeração nova, com aviso
+    const reordenado = XML_SERVIDOR_SEM_CATEGORIA.replace(/<\/list>$/, `${camposDescritores([['number16', 1], ['date0', 2]])}</list>`);
+    const c3 = clienteFalso({ xmlExport: reordenado });
+    const r3 = await flowDeploy(c3, ENTRADA({ spec: undefined, processo: g.process.caminho, novo: false, conversor: 'auto' }));
     assert.equal(r3.publicado, true, JSON.stringify(r3));
     assert.ok(codigos(r3.avisos).includes('W_SLOTS_REORDENADOS'));
     assert.ok(!codigos(r3.avisos).includes('W_SLOTS_DO_SERVIDOR'));
-    assert.match(c3.chamadas.find((y) => y.fn === 'deployProcess').xml, /<fieldId>number16<\/fieldId>\s*<\/processFormFieldPK>\s*<fieldDescription>number16<\/fieldDescription>\s*<slotId>1<\/slotId>/);
+    assert.match(c3.chamadas.find((y) => y.fn === 'deployProcess').xml, /<fieldId>date0<\/fieldId>\s*<\/processFormFieldPK>\s*<fieldDescription>date0<\/fieldDescription>\s*<slotId>1<\/slotId>/);
 
     // processo novo não consulta o servidor: nada a reaplicar
     const c2 = clienteFalso({ xmlExport: servidor });
-    const r2 = await flowDeploy(c2, ENTRADA({ spec: undefined, processo: x.processo, novo: true, conversor: 'oficial', cache: x.cache }), { _tabela: x.tabela, executar, java: '/falso/bin/java' });
+    const r2 = await flowDeploy(c2, ENTRADA({ spec: undefined, processo: g.process.caminho, novo: true, conversor: 'auto' }));
     assert.equal(r2.publicado, true, JSON.stringify(r2));
     assert.ok(!codigos(r2.avisos).includes('W_SLOTS_DO_SERVIDOR'));
   } finally {
-    rmSync(x.raiz, { recursive: true, force: true });
+    rmSync(projeto, { recursive: true, force: true });
   }
 });
 
