@@ -1,23 +1,23 @@
-// Importar processo do servidor como o Studio (src/flow/importar.js). Offline: tabelas falsas do conversor
-// e do importador e um "Java" falso que faz o papel das duas pontes (ImportadorBridge e Ecm30Bridge).
+// Importar processo do servidor como o Studio (src/flow/importar.js), pelo importador TS (fork da Fluiggers,
+// sem Java). Offline: o TS roda de verdade; as fixtures são exportações reais de servidor.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
-import { DIR_PONTE_IMPORTADOR, HASHES_PONTE_IMPORTADOR, conferirImportado, conferirNumerosRegenerados, importarEcm30, ligacoesDeLink, numerosDoXml, processIdDoXml } from '../src/flow/importar.js';
+import { join } from 'node:path';
+import { conferirImportado, importarEcm30, ligacoesDeLink, numerosDoXml, processIdDoXml } from '../src/flow/importar.js';
 import { flowImport } from '../src/flow/ferramentas.js';
 import { lerProcess } from '../src/flow/process.js';
 import { gerarXmlProcesso } from '../src/flow/gerar.js';
 import { montarProcessoSintetico } from './_process-sintetico.js';
 import { carregarFluiggers } from '../src/flow/fluiggers.js';
-import { SWT_FALSO } from './_conversor-falso.js';
-import { cacheFalso, javaFalso } from './_importador-falso.js';
 
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'importar-teste-'));
 const limpar = (...d) => d.forEach((x) => rmSync(x, { recursive: true, force: true }));
 const rejeita = (p, codigo, re) => assert.rejects(p, (e) => e.codigo === codigo && (!re || re.test(e.message)), `esperava ${codigo}`);
+const fixture = (nome) => readFileSync(new URL(`./fixtures/flow/${nome}.ecm30.xml`, import.meta.url), 'utf8');
+const SCRIPT = 'medicao_contrato.servicetask9.js';
 
 /** Par coerente: .process sintético (ids = números) e o ECM30 gerado dele com a mesma origem. */
 async function par(id = 'proc_x') {
@@ -27,21 +27,6 @@ async function par(id = 'proc_x') {
   assert.ok(g.ok);
   return { texto, xml: g.xml };
 }
-
-// Estes testes são do caminho do Studio (ponte Java falsa): importador "oficial". O TS e o "comparar" estão em
-// flow-importar-ts.test.js.
-const opcoesBase = (c, executar, extra = {}) => ({
-  importador: 'oficial',
-  cache: c.cache,
-  _tabela: c._tabela,
-  _tabelaImportador: c._tabelaImportador,
-  plataforma: 'darwin',
-  javaImportador: '/falso/x64/bin/java',
-  java: '/falso/bin/java',
-  executar,
-  agora: () => new Date(0),
-  ...extra,
-});
 
 test('processIdDoXml, numerosDoXml e conferirImportado com o par sintético', async () => {
   const { texto, xml } = await par();
@@ -56,161 +41,103 @@ test('processIdDoXml, numerosDoXml e conferirImportado com o par sintético', as
   assert.throws(() => conferirImportado('<nada/>', xml), (e) => e.codigo === 'E_IMPORTADOR_PROCESS_INVALIDO');
 });
 
-test('com projeto: grava .process, scripts e .resources; argumentos e classpath; segunda vez = sem mudança', async () => {
-  const c = await cacheFalso();
+test('com projeto: grava .process, scripts e .resources; segunda vez = sem mudança', async () => {
   const projeto = tmp();
   try {
-    const { texto, xml } = await par();
-    const j = javaFalso({ processo: texto, literais: { 'proc_x_pt_BR.properties': 'a=b\n' }, json: { desconhecidos: ['ProcessDefinition.icon'], subprocessos: ['sub_y'] } });
-    const r = await importarEcm30(xml, opcoesBase(c, j.executar, { projeto, versaoAlvo: '1.8.2', servidor: 'teste' }));
+    const xml = fixture('medicao_contrato');
+    const r = await importarEcm30(xml, { projeto, versaoAlvo: '1.8.2', servidor: 'teste', agora: () => new Date(0) });
     assert.equal(r.ok, true);
-    assert.equal(r.versaoStudio, '1.8.2.0');
-    assert.deepEqual(r.java, { caminho: '/falso/x64/bin/java', major: 11, arquitetura: 'x86_64' });
-    assert.equal(r.formId, 7);
-    assert.equal(r.process.caminho, join(projeto, 'workflow', 'diagrams', 'proc_x.process'));
-    assert.equal(readFileSync(r.process.caminho, 'utf8'), texto);
+    assert.equal(r.importador, 'fluiggers');
+    assert.equal(r.conversor.tipo, 'fluiggers');
+    for (const k of ['gravado', 'versaoStudio', 'java', 'comparacao']) assert.ok(!(k in r), `sem ${k}`);
+    assert.equal(r.formId, 31);
+    assert.equal(r.process.caminho, join(projeto, 'workflow', 'diagrams', 'medicao_contrato.process'));
+    assert.equal(readFileSync(r.process.caminho, 'utf8'), r.process.conteudo);
+    assert.match(r.process.conteudo, /serverId="teste"/);
     assert.equal(r.process.alterado, true);
-    assert.deepEqual(r.scripts.map((s) => s.acao), ['criado']);
-    assert.ok(existsSync(join(projeto, 'workflow', 'scripts', 'proc_x.beforeStateEntry.js')));
-    assert.deepEqual(r.literais.map((s) => s.acao), ['criado']);
-    assert.equal(readFileSync(join(projeto, 'workflow', '.resources', 'proc_x.ecm30.xml'), 'utf8'), xml);
-    assert.ok(existsSync(join(projeto, 'workflow', '.resources', 'proc_x.processimage.svg')));
+    assert.deepEqual(r.scripts.map((s) => [s.arquivo, s.acao]), [[join(projeto, 'workflow', 'scripts', SCRIPT), 'criado']]);
+    assert.ok(existsSync(join(projeto, 'workflow', 'scripts', SCRIPT)));
+    assert.deepEqual(numerosDoXml(readFileSync(join(projeto, 'workflow', '.resources', 'medicao_contrato.ecm30.xml'), 'utf8')), numerosDoXml(xml));
+    assert.ok(existsSync(join(projeto, 'workflow', '.resources', 'medicao_contrato.processimage.svg')));
     assert.ok(Object.keys(r.ids.atividades).length >= 4);
-    const codigos = r.avisos.map((a) => a.codigo);
-    assert.ok(codigos.includes('W_IMPORTADOR_ITENS_DESCONHECIDOS'));
-    assert.ok(codigos.includes('W_IMPORTADOR_SUBPROCESSOS'));
 
-    const ponte = j.chamadas.find((x) => x.args.includes('ImportadorBridge'));
-    assert.equal(ponte.arquivo, '/falso/x64/bin/java');
-    assert.equal(ponte.args[0], '-XstartOnFirstThread');
-    assert.equal(ponte.args.filter((a) => a.startsWith('--add-opens=')).length, 4);
-    const cp = ponte.args[ponte.args.indexOf('-cp') + 1].split(delimiter);
-    assert.equal(cp[0], join(DIR_PONTE_IMPORTADOR, 'classes'), 'a ponte vem primeiro');
-    assert.ok(cp[1].endsWith('com.totvs.tds.ecm.designer.model_9.9.9.9.jar'), 'depois o conversor');
-    assert.ok(cp[cp.length - 2].endsWith(SWT_FALSO.darwin[0]), 'o SWT no fim do importador');
-    assert.ok(cp[cp.length - 1].endsWith('xstream.jar'));
-    const i = ponte.args.indexOf('ImportadorBridge');
-    assert.deepEqual(ponte.args.slice(i + 3), ['proc_x', 'teste']);
-    assert.ok(!existsSync(ponte.args[i + 1]), 'temporário removido');
-
-    assert.equal(j.chamadas.filter((x) => x.args.includes('Ecm30Bridge')).length, 1, 'o conversor roda uma vez só');
-    assert.equal(r.scripts[0].conteudo, 'function beforeStateEntry(s) {}\n');
-
-    const r2 = await importarEcm30(xml, opcoesBase(c, javaFalso({ processo: texto, literais: { 'proc_x_pt_BR.properties': 'a=b\n' } }).executar, { projeto }));
+    const r2 = await importarEcm30(xml, { projeto, servidor: 'teste', agora: () => new Date(0) });
     assert.equal(r2.process.alterado, false);
-    assert.deepEqual([...r2.scripts, ...r2.literais].map((s) => s.acao), ['igual', 'igual']);
+    assert.deepEqual(r2.scripts.map((s) => s.acao), ['igual']);
     assert.equal(r2.ecm30.alterado, false);
   } finally {
-    limpar(c.cache, projeto);
+    limpar(projeto);
   }
 });
 
 test('script local diferente: mantido com aviso; com sobrescrever, backup e troca; .process diferente → E_PROCESS_EXISTE', async () => {
-  const c = await cacheFalso();
   const projeto = tmp();
   try {
-    const { texto, xml } = await par();
+    const xml = fixture('medicao_contrato');
     const dirScripts = join(projeto, 'workflow', 'scripts');
     mkdirSync(dirScripts, { recursive: true });
-    writeFileSync(join(dirScripts, 'proc_x.beforeStateEntry.js'), '// versão local\n');
-    const jm = javaFalso({ processo: texto });
-    const r = await importarEcm30(xml, opcoesBase(c, jm.executar, { projeto }));
+    writeFileSync(join(dirScripts, SCRIPT), '// versão local\n');
+    const r = await importarEcm30(xml, { projeto });
     assert.equal(r.scripts[0].acao, 'mantido');
-    assert.equal(jm.chamadas.filter((x) => x.args.includes('Ecm30Bridge')).length, 2, 'script local mantido: o ECM30 é refeito com ele no projeto');
     assert.ok(r.avisos.some((a) => a.codigo === 'W_SCRIPT_LOCAL_DIFERENTE'));
-    assert.equal(readFileSync(join(dirScripts, 'proc_x.beforeStateEntry.js'), 'utf8'), '// versão local\n');
+    assert.equal(readFileSync(join(dirScripts, SCRIPT), 'utf8'), '// versão local\n');
+    assert.ok(r.ecm30 && r.ecm30.caminho, 'script local mantido: o ECM30 é refeito com ele no projeto');
 
     // .process local diferente: recusa sem tocar em nada
-    writeFileSync(join(projeto, 'workflow', 'diagrams', 'proc_x.process'), texto.replace('Aprovar', 'Aprovar local'));
-    await rejeita(importarEcm30(xml, opcoesBase(c, javaFalso({ processo: texto }).executar, { projeto })), 'E_PROCESS_EXISTE');
+    const caminho = join(projeto, 'workflow', 'diagrams', 'medicao_contrato.process');
+    const original = readFileSync(caminho, 'utf8');
+    writeFileSync(caminho, original.replace('serverId="fluig-mcp"', 'serverId="outro"'));
+    await rejeita(importarEcm30(xml, { projeto }), 'E_PROCESS_EXISTE');
 
-    const r2 = await importarEcm30(xml, opcoesBase(c, javaFalso({ processo: texto }).executar, { projeto, sobrescrever: true }));
+    const r2 = await importarEcm30(xml, { projeto, sobrescrever: true });
     assert.ok(r2.process.backup && existsSync(r2.process.backup));
-    assert.equal(readFileSync(r2.process.caminho, 'utf8'), texto);
+    assert.equal(readFileSync(r2.process.caminho, 'utf8'), original);
     assert.equal(r2.scripts[0].acao, 'substituido');
     assert.ok(existsSync(r2.scripts[0].backup));
     assert.equal(readFileSync(r2.scripts[0].backup, 'utf8'), '// versão local\n');
   } finally {
-    limpar(c.cache, projeto);
+    limpar(projeto);
   }
 });
 
-test('sem projeto: devolve conteúdo e não grava; 2.0 usa o importador 2.0.0.2', async () => {
-  const c = await cacheFalso();
-  try {
-    const { texto, xml } = await par();
-    const r = await importarEcm30(xml, opcoesBase(c, javaFalso({ processo: texto }).executar, { versaoAlvo: '2.0' }));
-    assert.equal(r.versaoStudio, '2.0.0.2');
+test('sem projeto: devolve conteúdo e não grava (1.8.2 e 2.0)', async () => {
+  const { xml } = await par();
+  for (const versaoAlvo of ['1.8.2', '2.0']) {
+    const r = await importarEcm30(xml, { versaoAlvo });
     assert.equal(r.process.caminho, null);
-    assert.equal(r.process.conteudo, texto);
-    assert.equal(r.ecm30.conteudo, xml);
+    assert.match(r.process.conteudo, /<bpmn2:BpmnProcess id="proc_x"/);
+    assert.equal(r.ecm30.caminho, null);
+    assert.deepEqual(numerosDoXml(r.ecm30.conteudo), numerosDoXml(xml));
     assert.match(r.svg.conteudo, /<svg/);
-    assert.deepEqual(r.scripts.map((s) => s.nome), ['proc_x.beforeStateEntry.js']);
-  } finally {
-    limpar(c.cache);
   }
+  const r = await importarEcm30(fixture('rpa'), {});
+  assert.deepEqual(r.scripts.map((s) => s.nome), ['rpa.afterTaskComplete.js', 'rpa.servicetask32.js', 'rpa.servicetask38.js', 'rpa.uteis.js']);
+  assert.ok(r.scripts.every((s) => typeof s.conteudo === 'string'));
 });
 
-test('falhas: ponte quebra, saída sem JSON, sem .process, ids perdidos, Java arm, importador ausente, entrada ruim', async () => {
-  const c = await cacheFalso();
+test('entrada ruim: ECM30 inválido, processId divergente ou perigoso, projeto relativo, versão inválida; nada gravado', async () => {
   const projeto = tmp();
   try {
-    const { texto, xml } = await par();
-    const o = (j, extra) => opcoesBase(c, j.executar, { projeto, ...extra });
-    // queda do Studio (classe, timeout, saída sem resultado) ≠ recusa do ECM30 pelo importador
-    await rejeita(importarEcm30(xml, o(javaFalso({ processo: texto, falhar: true }))), 'E_IMPORTADOR_STUDIO_FALHOU', /NoClassDefFoundError/);
-    await rejeita(importarEcm30(xml, o(javaFalso({ processo: texto, falhar: 'timeout' }))), 'E_IMPORTADOR_STUDIO_FALHOU', /interrompido por SIGTERM; o limite é 120 s/);
-    await rejeita(importarEcm30(xml, o(javaFalso({ processo: texto, falhar: 'recusa' }))), 'E_IMPORTADOR_FALHOU', /recusou o ECM30.*\n.*NullPointerException/);
-    await rejeita(importarEcm30(xml, o(javaFalso({ processo: texto, stdout: 'só eco\n' }))), 'E_IMPORTADOR_STUDIO_FALHOU', /resultado esperado/);
-    await rejeita(importarEcm30(xml, o(javaFalso({ processo: texto, stdout: '{"ok":false,"codigo":"vazio","motivo":"processo sem atividades"}\n' }))), 'E_IMPORTADOR_VAZIO', /proc_x/);
-    await rejeita(importarEcm30(xml, o(javaFalso({ processo: null }))), 'E_IMPORTADOR_STUDIO_FALHOU', /sem gravar o \.process/);
-    const renumerado = montarProcessoSintetico({ id: 'proc_x', gateway: false }).texto;
-    await rejeita(importarEcm30(xml, o(javaFalso({ processo: renumerado }))), 'E_IMPORTADOR_IDS');
-    await rejeita(importarEcm30(xml, o(javaFalso({ processo: texto, arquitetura: 'aarch64' }))), 'E_JAVA_ARQUITETURA');
-    // o conversor devolve números diferentes: recusa antes de gravar
-    const outro = xml.replace(/<linkSequence>(\d+)<\/linkSequence>/, '<linkSequence>777</linkSequence>');
-    await rejeita(importarEcm30(xml, o(javaFalso({ processo: texto, ecm30Saida: outro }))), 'E_IMPORTADOR_IDS', /ligações só no servidor: \d+; ligações só no regenerado: 777.*Nada foi gravado/);
-    assert.ok(!existsSync(join(projeto, 'workflow')), 'nada gravado no projeto');
-
-    await rejeita(importarEcm30(xml, { ...o(javaFalso({ processo: texto })), cache: tmp() }), 'E_IMPORTADOR_AUSENTE', /instalar-conversor/);
-    await rejeita(importarEcm30('<html/>', o(javaFalso({ processo: texto }))), 'E_ECM30_INVALIDO');
-    await rejeita(importarEcm30(xml, o(javaFalso({ processo: texto }), { processId: 'outro' })), 'E_PROCESS_ID', /proc_x/);
+    const { xml } = await par();
+    await rejeita(importarEcm30('<html/>', { projeto }), 'E_ECM30_INVALIDO');
+    await rejeita(importarEcm30(xml, { projeto, processId: 'outro' }), 'E_PROCESS_ID', /proc_x/);
     for (const ruim of ['../fora', 'a/b', 'a\\b', 'x:y', 'a|b', '..']) {
       const x2 = xml.replace(/<processId>proc_x<\/processId>/g, `<processId>${ruim}</processId>`);
-      await rejeita(importarEcm30(x2, o(javaFalso({ processo: texto }))), 'E_PROCESS_ID', undefined);
+      await rejeita(importarEcm30(x2, { projeto }), 'E_PROCESS_ID');
     }
-    await rejeita(importarEcm30(xml, o(javaFalso({ processo: texto }), { projeto: 'relativo/x' })), 'E_PROJETO');
-    await rejeita(importarEcm30(xml, o(javaFalso({ processo: texto }), { versaoAlvo: '3.0' })), 'E_VERSAO');
-    await rejeita(importarEcm30(xml, { ...o(javaFalso({ processo: texto })), plataforma: 'linux' }), 'E_IMPORTADOR_PLATAFORMA');
+    await rejeita(importarEcm30(xml, { projeto: 'relativo/x' }), 'E_PROJETO');
+    await rejeita(importarEcm30(xml, { projeto: join(projeto, 'nao-existe') }), 'E_PROJETO');
+    await rejeita(importarEcm30(xml, { projeto, versaoAlvo: '3.0' }), 'E_VERSAO');
+    assert.ok(!existsSync(join(projeto, 'workflow')), 'nada gravado no projeto');
   } finally {
-    limpar(c.cache, projeto);
-  }
-});
-
-test('ponte adulterada → E_PONTE; os hashes da tabela batem com os arquivos versionados', async () => {
-  const c = await cacheFalso();
-  const copia = tmp();
-  try {
-    const { texto, xml } = await par();
-    cpSync(DIR_PONTE_IMPORTADOR, copia, { recursive: true });
-    writeFileSync(join(copia, 'classes', 'ImportadorBridge.class'), 'adulterado');
-    const j = javaFalso({ processo: texto });
-    await rejeita(importarEcm30(xml, opcoesBase(c, j.executar, { _dirPonteImportador: copia, _hashesPonteImportador: HASHES_PONTE_IMPORTADOR })), 'E_PONTE', /ImportadorBridge\.class/);
-    assert.ok(!j.chamadas.some((x) => x.args.includes('ImportadorBridge')), 'não executa a ponte adulterada');
-    // toda fonte .java da pasta está na tabela (nada fica sem conferência)
-    const listar = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? listar(join(d, e.name)) : [join(d, e.name)]));
-    const versionados = listar(DIR_PONTE_IMPORTADOR).map((p) => p.slice(DIR_PONTE_IMPORTADOR.length + 1).split('\\').join('/'));
-    assert.deepEqual(versionados.sort(), Object.keys(HASHES_PONTE_IMPORTADOR).sort());
-  } finally {
-    limpar(c.cache, copia);
+    limpar(projeto);
   }
 });
 
 test('flowImport: exporta pela versão pedida, passa o env como servidor, ganchos só por internos; sem projeto devolve conteúdo', async () => {
-  const c = await cacheFalso();
   const projeto = tmp();
   try {
-    const { texto, xml } = await par();
+    const xml = fixture('medicao_contrato');
     const chamadas = [];
     const cliente = {
       async exportProcessXml(processId, version) {
@@ -218,55 +145,55 @@ test('flowImport: exporta pela versão pedida, passa o env como servidor, gancho
         return xml;
       },
     };
-    const j = javaFalso({ processo: texto });
-    const internos = { _tabela: c._tabela, _tabelaImportador: c._tabelaImportador, plataforma: 'darwin', javaImportador: '/falso/x64/bin/java', java: '/falso/bin/java', executar: j.executar };
-    const r = await flowImport(cliente, { env: 'teste', processId: 'proc_x', version: 3, versaoAlvo: '1.8.2', importador: 'oficial', projeto, cache: c.cache }, internos);
-    assert.deepEqual(chamadas, [['proc_x', 3]]);
+    const r = await flowImport(cliente, { env: 'teste', processId: 'medicao_contrato', version: 3, versaoAlvo: '1.8.2', projeto });
+    assert.deepEqual(chamadas, [['medicao_contrato', 3]]);
     assert.equal(r.ok, true);
     assert.equal(r.version, 3);
-    assert.equal(r.process.caminho, join(projeto, 'workflow', 'diagrams', 'proc_x.process'));
+    assert.equal(r.importador, 'fluiggers');
+    assert.equal(r.process.caminho, join(projeto, 'workflow', 'diagrams', 'medicao_contrato.process'));
+    assert.match(readFileSync(r.process.caminho, 'utf8'), /serverId="teste"/, 'o env vira o serverId');
     assert.equal(r.process.conteudo, undefined, 'com projeto, sem conteúdo por padrão');
     assert.equal(r.scripts[0].acao, 'criado');
     assert.equal(r.scripts[0].conteudo, undefined);
-    const comConteudo = await flowImport(cliente, { env: 'teste', processId: 'proc_x', versaoAlvo: '1.8.2', importador: 'oficial', projeto, cache: c.cache, incluirConteudo: true }, { ...internos, executar: javaFalso({ processo: texto }).executar });
-    assert.equal(comConteudo.process.conteudo, texto);
-    assert.equal(comConteudo.scripts[0].conteudo, 'function beforeStateEntry(s) {}\n');
-    const ponte = j.chamadas.find((x) => x.args.includes('ImportadorBridge'));
-    assert.equal(ponte.args[ponte.args.length - 1], 'teste', 'o env vira o serverId');
+    const comConteudo = await flowImport(cliente, { env: 'teste', processId: 'medicao_contrato', versaoAlvo: '1.8.2', projeto, incluirConteudo: true });
+    assert.match(comConteudo.process.conteudo, /<bpmn2:BpmnProcess id="medicao_contrato"/);
+    assert.ok(comConteudo.scripts[0].conteudo);
 
-    const sem = await flowImport(cliente, { env: 'teste', processId: 'proc_x', versaoAlvo: '1.8.2', importador: 'oficial', cache: c.cache }, { ...internos, executar: javaFalso({ processo: texto }).executar });
+    const sem = await flowImport(cliente, { env: 'teste', processId: 'medicao_contrato', versaoAlvo: '1.8.2' });
     assert.equal(sem.version, 'corrente');
-    assert.equal(sem.process.conteudo, texto);
+    assert.ok(sem.process.conteudo);
     assert.ok(sem.scripts[0].conteudo);
 
-    // ganchos em args (o que a MCP repassa) não valem: sem internos o cache falso não confere e nada roda
-    const executarDeArgs = async () => {
-      throw new Error('não devia rodar');
+    // gancho do TS só por internos; em args (o que a MCP repassa) é ignorado
+    let usado = 0;
+    const espia = async () => {
+      usado++;
+      return { stdout: '{"ok":false,"error":"x","code":"E_IMPORTADOR_VAZIO"}' };
     };
-    await assert.rejects(flowImport(cliente, { env: 'teste', processId: 'proc_x', versaoAlvo: '1.8.2', importador: 'oficial', cache: c.cache, executar: executarDeArgs, _tabela: c._tabela }));
+    await flowImport(cliente, { env: 'teste', processId: 'medicao_contrato', versaoAlvo: '1.8.2', _executarTs: espia });
+    assert.equal(usado, 0);
+    await assert.rejects(flowImport(cliente, { env: 'teste', processId: 'medicao_contrato', versaoAlvo: '1.8.2' }, { _executarTs: espia }), (e) => e.codigo === 'E_IMPORTADOR_VAZIO');
+    assert.equal(usado, 1);
     await assert.rejects(flowImport(cliente, { env: 'teste', versaoAlvo: '1.8.2' }), /processId/);
   } finally {
-    limpar(c.cache, projeto);
+    limpar(projeto);
   }
 });
 
 test('processId com espaço (o Fluig aceita): importa para "<id>.process"', async () => {
-  const c = await cacheFalso();
   const projeto = tmp();
   try {
-    // o esqueleto do vendor não aceita espaço no id: o par sai como proc_x e o ECM30 ganha o id com espaço
-    const { texto, xml: base } = await par();
-    const xml = base.replace(/<processId>proc_x<\/processId>/g, '<processId>Emissao cracha</processId>');
-    const r = await importarEcm30(xml, opcoesBase(c, javaFalso({ processo: texto, scripts: {} }).executar, { projeto }));
+    const xml = fixture('medicao_contrato').replaceAll('<processId>medicao_contrato</processId>', '<processId>Emissao cracha</processId>');
+    const r = await importarEcm30(xml, { projeto });
     assert.equal(r.processId, 'Emissao cracha');
     assert.equal(r.process.caminho, join(projeto, 'workflow', 'diagrams', 'Emissao cracha.process'));
     assert.ok(existsSync(join(projeto, 'workflow', '.resources', 'Emissao cracha.ecm30.xml')));
   } finally {
-    limpar(c.cache, projeto);
+    limpar(projeto);
   }
 });
 
-test('par de eventos de link (36 → 42): a ligação não precisa de fluxo no .process; o portão final confere o número', async () => {
+test('par de eventos de link (36 → 42): a ligação não precisa de fluxo no .process', async () => {
   const xml = `<list>
   <list>
     <ProcessState><processStatePK><companyId>1</companyId><processId>p</processId><version>1</version><sequence>41</sequence></processStatePK><bpmnType>36</bpmnType></ProcessState>
@@ -279,9 +206,6 @@ test('par de eventos de link (36 → 42): a ligação não precisa de fluxo no .
   </list>
 </list>`;
   assert.deepEqual([...ligacoesDeLink(xml)], [45]);
-  assert.doesNotThrow(() => conferirNumerosRegenerados(xml, xml));
-  assert.throws(() => conferirNumerosRegenerados(xml, xml.replace('<linkSequence>45</linkSequence>', '<linkSequence>47</linkSequence>')), (e) => e.codigo === 'E_IMPORTADOR_IDS' && /só no servidor: 45/.test(e.message));
-  assert.throws(() => conferirNumerosRegenerados(xml, xml.replace('<sequence>44</sequence>', '<sequence>48</sequence>')), (e) => /atividades só no servidor: 44; atividades só no regenerado: 48/.test(e.message));
 });
 
 test('raia com o mesmo número de uma atividade: o mapa de ids aponta para a atividade, e a raia não cobre atividade renumerada', async () => {

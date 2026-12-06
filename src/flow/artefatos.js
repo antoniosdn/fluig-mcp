@@ -3,8 +3,8 @@
  *   <projeto>/workflow/diagrams/<processId>.process
  *   <projeto>/workflow/.resources/<processId>.ecm30.xml
  *   <projeto>/workflow/.resources/<processId>.processimage.svg
- * O `.process` sai do vendor Fluiggers (`specParaProcess`); ECM30 e SVG, de `regenerar` (conversor
- * oficial do Studio ou plano B com aviso). Sem `projeto`, tudo roda numa pasta temporária que é
+ * O `.process` sai do vendor Fluiggers (`specParaProcess`); ECM30 e SVG, de `regenerar` (gerador TS
+ * da Fluiggers, sem Java, ou plano B com aviso). Sem `projeto`, tudo roda numa pasta temporária que é
  * apagada no fim e só o conteúdo volta.
  */
 import { copyFile, mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
@@ -37,12 +37,11 @@ async function lerSeExiste(caminho) {
 /**
  * @param {object} spec spec v1
  * @param {{versaoAlvo: '1.8.2'|'2.0', projeto?: string, sobrescrever?: boolean,
- *          conversor?: 'auto'|'oficial'|'proprio', lookups?: object, geral?: object, cache?: string, java?: string,
- *          executar?: Function, agora?: Function}} opcoes
+ *          conversor?: 'auto'|'fluiggers'|'proprio', lookups?: object, geral?: object, agora?: Function}} opcoes
  * @returns {Promise<{ok: boolean, erros?: Array, avisos: Array, ids?: object, process?: object, ecm30?: object, svg?: object, conversor?: object}>}
  */
 export async function gerarArtefatos(spec, opcoes = {}) {
-  const { versaoAlvo, projeto, sobrescrever = false, conversor = 'auto', lookups, geral, cache, java, executar, agora = () => new Date() } = opcoes;
+  const { versaoAlvo, projeto, sobrescrever = false, conversor = 'auto', lookups, geral, agora = () => new Date() } = opcoes;
   if (!VERSOES_ALVO.includes(versaoAlvo)) {
     throw new ErroFluxo('E_VERSAO', `versaoAlvo "${versaoAlvo}" inválida; use 1.8.2 ou 2.0.`);
   }
@@ -133,12 +132,7 @@ export async function gerarArtefatos(spec, opcoes = {}) {
       r = await regenerar(caminhoProcess, {
         versao: versaoAlvo,
         conversor,
-        cache,
-        java,
-        executar,
         agora: () => carimbo,
-        _tabela: opcoes._tabela,
-        _dirPonte: opcoes._dirPonte,
       });
     } catch (e) {
       if (!temporario && e instanceof ErroFluxo) {

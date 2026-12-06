@@ -5,6 +5,35 @@ versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Removido
+
+- Java e Fluig Studio saem por completo do mcp-fluig. Nada do gerador nem do importador de processo precisa
+  mais deles.
+- `fluig_flow_import` e `fluig-mcp importar`: os modos `comparar` (que era o padrão) e `oficial`, o parâmetro
+  `importador` e as opções `--importador`, `--oficial`, `--fluiggers`, `--cache`, `--java` e
+  `--java-importador`; os avisos `W_IMPORTADOR_DIVERGE`, `W_IMPORTADOR_SEM_GABARITO`,
+  `W_IMPORTADOR_STUDIO_FALHOU` e `W_IMPORTADOR_ITENS_DESCONHECIDOS`; os erros `E_IMPORTADOR_AUSENTE`,
+  `E_IMPORTADOR_PLATAFORMA`, `E_IMPORTADOR_STUDIO_FALHOU`, `E_IMPORTADOR_MODO`, `E_PONTE` e `E_JAVA_*`; o
+  registro `~/.fluig-mcp/importador-comparacoes.jsonl` e a pasta `workflow/.resources/.comparacao/`. O
+  resultado não traz mais `gravado`, `versaoStudio`, `java` nem `comparacao`.
+- `regenerar`, `gerar`, `fluig_flow_generate`, `fluig_flow_regenerate` e `fluig_flow_deploy`: `conversor`
+  `oficial`, as opções `--oficial`, `--cache` e `--java`, os erros `E_PRECONDICAO`, `E_CONVERSOR_AUSENTE` e
+  `E_CONVERSOR_FALHOU` e o aviso `W_CONVERSOR`.
+- Comando `fluig-mcp instalar-conversor`: agora responde com uso errado (código 2) e informa que o cache em
+  `~/.fluig-mcp/studio` e `~/.fluig-mcp/importador` pode ser apagado.
+- Variáveis `FLUIG_MCP_JAVA` e `FLUIG_MCP_JAVA_IMPORTADOR` e o cache do conversor.
+- Código: `src/flow/java.js`, `conversor.js`, `comparar-importador.js`, `zip.js`, a ponte Java do importador
+  (`src/flow/ponte-importador/`), a do conversor (`vendor/fluiggers-3.0.1/ecm30-bridge/`) e
+  `scripts/compilar-ponte-importador.mjs`.
+
+### Alterado
+
+- `fluig_flow_import` / `fluig-mcp importar` usam só o importador TypeScript do fork da Fluiggers
+  (`fluig-bpmn import`, `vendor/fluiggers-fork`, tag `importador-v1`); o campo `importador` do resultado vale
+  sempre `fluiggers`. No Linux a importação funciona igual a macOS e Windows.
+- `conversor` em `regenerar`, `gerar` e nas ferramentas `fluig_flow_*` só aceita `auto` (padrão, igual a
+  `fluiggers`, o gerador TypeScript) e `proprio` (plano B).
+
 ## [1.4.1-fork.1] — 2026-12-06
 
 ### Corrigido
