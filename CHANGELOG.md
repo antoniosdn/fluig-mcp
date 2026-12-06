@@ -5,6 +5,8 @@ versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.4.1-fork.1] — 2026-12-06
+
 ### Corrigido
 
 - SVG de processo com código com espaço e acento (ex.: `reembolso - Solicitação de Reembolso`) e atividade de
