@@ -1,6 +1,7 @@
 // Carregador do vendor/fluiggers-fork/ (build do fork antoniosdn/fluig-vscode-extension, MIT):
 //   - gerador de ECM30 em TypeScript compilado (generateEcm30 + readEcm30Events), sem Java nem Fluig Studio;
-//   - caminho da CLI fluig-bpmn (fluig-bpmn.cjs: o pacote é ESM e a CLI é CommonJS), para agentes editarem .process.
+//   - caminho da CLI fluig-bpmn (fluig-bpmn.cjs: o pacote é ESM e a CLI é CommonJS), para agentes editarem .process
+//     e para o importador ECM30 → .process (`fluig-bpmn import`). Tudo do mesmo commit (tag TAG_FORK).
 // Confere o SHA-256 dos arquivos e executa os mesmos bytes conferidos, com require restrito a node:path e node:fs.
 // Origem, hashes e módulos: PROCEDENCIA.md da pasta; regenerar com scripts/vendor-fluiggers-fork.mjs.
 import { readFileSync } from 'node:fs';
@@ -11,12 +12,14 @@ import vm from 'node:vm';
 import * as nodePath from 'node:path';
 import * as nodeFs from 'node:fs';
 
-export const COMMIT_FORK = 'f394d27';
+/** Tag pública do fork e o commit dela: todas as peças do vendor saem daí (ver PROCEDENCIA.md). */
+export const TAG_FORK = 'importador-v1';
+export const COMMIT_FORK = 'd113201';
 export const DIR_VENDOR_FORK = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'vendor', 'fluiggers-fork');
 export const HASHES_VENDOR_FORK = Object.freeze({
   'LICENSE.txt': 'b005b4fd5dd5ac763957273c72b04efc4e7eb6d657893d7f99309c8ae0a0102d',
-  'ecm30.cjs': 'a3d9b55cd8631d307d894e301a2398cd4fa8a55aa88d96d08e7d6682877793eb',
-  'fluig-bpmn.cjs': 'e2ab797298433c418f159363f22ed7262206aefb2c4c109b49284893ea826398',
+  'ecm30.cjs': '72c20525124132c1ec8b340d60e0fac205fc6e4d5794b8e64ab3ef7565b7d459',
+  'fluig-bpmn.cjs': '993f8f02a6db633a57b7de165557eaaa03e4abfdb6d71b8e52f48f0e8c2694d3',
   'runtime/bpmn/creation-template.process.gz.b64': '14ded7b88e745e70c877c6fab0ecc9c4076cb55aa80a4ae8e1ac4c025fe2e9c6',
 });
 export const MODULOS_ECM30 = Object.freeze('13538 45010 46377 50396 67836 69129 73024 76760'.split(' '));
@@ -38,7 +41,7 @@ function lerConferido(dir, nome) {
   if (obtido !== esperado) {
     throw new Error(
       `Fluiggers (fork ${COMMIT_FORK}): ${nome} não confere (SHA-256 esperado ${esperado}, obtido ${obtido}). ` +
-        'Regenere com `node scripts/vendor-fluiggers-fork.mjs <pasta do fork compilada>` ou restaure o arquivo do Git.'
+        `Regenere com \`node scripts/vendor-fluiggers-fork.mjs --tag ${TAG_FORK}\` ou restaure o arquivo do Git.`
     );
   }
   return bytes;
@@ -90,5 +93,12 @@ export function caminhoCliBpmn({ dir = DIR_VENDOR_FORK } = {}) {
   lerConferido(dir, 'LICENSE.txt');
   lerConferido(dir, 'fluig-bpmn.cjs');
   lerConferido(dir, 'runtime/bpmn/creation-template.process.gz.b64');
+  return join(dir, 'fluig-bpmn.cjs');
+}
+
+/** Caminho da CLI para `node <caminho> import ...`: a mesma fluig-bpmn da edição, conferida. */
+export function caminhoCliImportador({ dir = DIR_VENDOR_FORK } = {}) {
+  lerConferido(dir, 'LICENSE.txt');
+  lerConferido(dir, 'fluig-bpmn.cjs');
   return join(dir, 'fluig-bpmn.cjs');
 }

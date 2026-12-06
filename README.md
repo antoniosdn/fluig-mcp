@@ -66,10 +66,11 @@ inteira antes de confiar uma senha ao processo.
 
 O `npm install` não baixa nenhum JAR da TOTVS nem cria o cache `~/.fluig-mcp`. Gerar, regenerar e publicar
 processo não precisam de Java, Fluig Studio nem VS Code: o ECM30 sai do gerador TypeScript da extensão
-Fluiggers embutido em `vendor/fluiggers-fork/`. Só a **importação** de processo do servidor usa o Studio:
-os JARs entram na máquina quando você roda `fluig-mcp instalar-conversor` (veja
+Fluiggers embutido em `vendor/fluiggers-fork/`. A **importação** de processo do servidor também tem um
+importador TypeScript sem Java; durante o período de comparação ela roda junto o importador do Studio, cujos
+JARs entram na máquina quando você roda `fluig-mcp instalar-conversor` (veja
 [Importar processo do servidor](#importar-processo-do-servidor-como-o-studio)). Nenhuma ferramenta MCP baixa
-nada sozinha: sem o cache, `fluig_flow_import` falha com `E_IMPORTADOR_AUSENTE`, indicando o comando.
+nada sozinha: sem o cache, `fluig_flow_import` importa só pelo TS e avisa `W_IMPORTADOR_SEM_GABARITO`.
 
 ## Configuração
 
@@ -326,7 +327,8 @@ fluig-mcp regenerar <arquivo.process> [1.8.2|2.0] [--oficial | --proprio] [--nao
 
 - **Padrão (`auto` = `fluiggers`):** o ECM30 sai de `generateEcm30`, o gerador TypeScript da extensão Fluiggers,
   recortado do build do fork [antoniosdn/fluig-vscode-extension](https://github.com/antoniosdn/fluig-vscode-extension)
-  (commit e hashes em `vendor/fluiggers-fork/PROCEDENCIA.md`; regenerar com `scripts/vendor-fluiggers-fork.mjs`).
+  (tag, commit e hashes em `vendor/fluiggers-fork/PROCEDENCIA.md`; regenerar ou conferir com
+  `node scripts/vendor-fluiggers-fork.mjs --tag importador-v1 [--conferir]`, que clona e compila a tag numa pasta fixa).
   O fork traz as correções de [fluiggers/fluig-vscode-extension#103](https://github.com/fluiggers/fluig-vscode-extension/pull/103)
   (`accessLevel` `NaN`, `bpmnVersion` e `selectColleague` divergentes do Studio); quando elas saírem numa versão
   oficial, o vendor passa a vir dela. Os scripts de `workflow/scripts` entram como eventos. Avisos do gerador
@@ -399,31 +401,84 @@ validador dela e relido contra a spec antes de gravar; ECM30 e SVG saem de `rege
 
 Para fazer uma nova versão de um processo que já existe, o `.process` precisa manter o número de cada
 atividade e ligação do servidor: scripts (`WKNumState`), formulário e solicitações em andamento dependem
-dele. A importação pela extensão Fluiggers renumera (1, 2, 3…); o "importar processo" do Studio não, porque
-monta o id com o número do servidor (`task30`, `flow31`). `fluig_flow_import` usa o importador do próprio
-Studio, pela ponte Java de `src/flow/ponte-importador/`:
+dele. O "importar processo" do Studio mantém, porque monta o id com o número do servidor (`task30`,
+`flow31`). A extensão Fluiggers publicada não tem importador. Quem renumerava (1, 2, 3…) era o caminho antigo
+do próprio mcp-fluig, ECM30 → spec v1 → `.process` montado pelo vendor, porque o vendor só cria elemento com o
+próximo número livre. `fluig_flow_import` tem dois importadores que mantêm os números:
+
+- **`fluiggers`:** o importador em TypeScript do fork da extensão (comando `import` da mesma CLI
+  `vendor/fluiggers-fork/fluig-bpmn.cjs` da edição, tag `importador-v1` do fork). Não usa Java, Studio nem Eclipse e roda em qualquer sistema,
+  inclusive Linux. O modelo, os scripts e os literais saem iguais aos do Studio. O desenho também, a 0 px, nos
+  corpus locais de validação, nas versões 1.8.2 e 2.0;
+- **`oficial`:** o importador do próprio Studio, pela ponte Java de `src/flow/ponte-importador/`;
+- **`comparar` (padrão durante o período de comparação):** roda os dois sobre o mesmo ECM30 e compara.
+  Grava o resultado do **Studio**, para a importação nunca ficar pior do que antes. Sem o Studio no cache ou
+  sem Java x64, grava o do TS com o aviso `W_IMPORTADOR_SEM_GABARITO`. Se o Studio cair sem julgar o ECM30
+  (timeout de 120 s, erro da JVM ou de classe, saída sem resultado), grava o do TS com
+  `W_IMPORTADOR_STUDIO_FALHOU`, que não conta como divergência. Ao fim do período, o padrão passa a ser
+  `fluiggers`.
 
 ```
-fluig-mcp importar <arquivo.ecm30.xml> --projeto <pasta> [1.8.2|2.0] [--sobrescrever] [--servidor <nome>] [--cache <pasta>] [--java-importador <caminho>]
+fluig-mcp importar <arquivo.ecm30.xml> --projeto <pasta> [1.8.2|2.0] [--importador comparar|fluiggers|oficial | --oficial | --fluiggers] [--sobrescrever] [--servidor <nome>] [--cache <pasta>] [--java-importador <caminho>]
 ```
 
-Ou a ferramenta `fluig_flow_import` (`processId`, `version` opcional, `versaoAlvo`, `projeto`), que exporta
-o ECM30 do servidor (só leitura). O fluxo para nova versão fica: `fluig_flow_import` → editar o `.process`
-→ `fluig_flow_deploy` com `processo` e `novo=false`.
+Ou a ferramenta `fluig_flow_import` (`processId`, `version` opcional, `versaoAlvo`, `importador`, `projeto`),
+que exporta o ECM30 do servidor (só leitura). O fluxo para nova versão fica: `fluig_flow_import` → editar o
+`.process` → `fluig_flow_deploy` com `processo` e `novo=false`.
 
+- **Comparação** (`comparacao: { igual, bytesIguais, diferencas[], tempoMs }` no resultado), por categoria:
+  - `modelo`: cada elemento de negócio do `.process`, por id, com os mesmos atributos e filhos;
+  - `desenho`: cada forma e ligação, pelo elemento que desenha, com a mesma geometria (0 px) e as referências
+    resolvidas. Raias, pools e grupos do nível de cima contam como conjunto, porque o Studio os grava na ordem
+    de um `HashMap`, que muda a cada execução;
+  - `scripts`, `literais` e `formId`: iguais byte a byte;
+  - `ecm30`: o gerador TS regenera o mesmo ECM30 dos dois `.process`;
+  - `erro`: um dos dois recusou o ECM30. Se o Studio recusar e o TS importar, grava o do TS. Recusa do Studio é
+    uma exceção do importador ao ler o ECM30 (`E_IMPORTADOR_FALHOU`); queda do Studio é
+    `E_IMPORTADOR_STUDIO_FALHOU` e não entra aqui.
+
+  `bytesIguais` só é relatado: o `.process` do Studio muda de ordem entre execuções. Havendo diferença, o
+  aviso `W_IMPORTADOR_DIVERGE` resume, e os dois `.process` e o `diferencas.json` ficam em
+  `workflow/.resources/.comparacao/<processId>.<carimbo>/`. A pasta traz um `.gitignore` próprio e fica fora do
+  git. Cada comparação acrescenta uma linha em `~/.fluig-mcp/importador-comparacoes.jsonl` (ou no
+  `FLUIG_MCP_CACHE`), com data, versão, SHA-256 do ECM30, resultado, categorias e tempos, sem nome de processo.
+  O TS leva cerca de 0,1 s; o Studio, de 3 a 5 s sob Rosetta, e é ele que dá o tempo do `comparar`.
+- **Códigos de erro do importador TS:** a CLI do fork é chamada sempre com `--fluig-version` e
+  `--server-id` (os padrões dela, 2.0 e `fluig-bpmn`, não são os do mcp-fluig). `E_IMPORTADOR_ECM30` vira
+  `E_ECM30_INVALIDO`. `E_IMPORTADOR_VAZIO`, `E_IMPORTADOR_PROCESS_INVALIDO`, `E_IMPORTADOR_IDS`,
+  `E_IMPORTADOR_NOME_INVALIDO`, `E_PROCESS_ID` e `E_VERSAO` continuam iguais. `E_IMPORTADOR_IDA_E_VOLTA` é
+  novo: o gerador TS não regenera o ECM30 do `.process` importado. Qualquer outro código vira
+  `E_IMPORTADOR_FALHOU`.
+- **processId com acento:** o renderizador de SVG do vendor 3.0.1 recusa esse processId. A importação grava o
+  `.process`, os scripts e o ECM30 com o aviso `W_SVG_FALHOU`, sem SVG. `regenerar` e `fluig_flow_deploy` ainda
+  recusam esse processo.
+- **ECM30 e SVG nunca de outro `.process`:** sem SVG novo, o SVG anterior do projeto vai para
+  `workflow/.resources/.backups/` (`W_SVG_ANTERIOR_REMOVIDO`). Processo sem evento final no TS não tem ECM30 nem
+  SVG: com o `.process` trocado, os anteriores vão para `.backups` (`W_RECURSOS_ANTERIORES_REMOVIDOS`); com o
+  `.process` igual ao do projeto, ficam, com `W_RECURSOS_ANTERIORES_MANTIDOS`.
+- **Nome de evento perigoso:** um `eventId` do ECM30 com `/`, `\`, `..`, caractere de controle ou proibido no
+  Windows vira nome de arquivo de script. Por isso ele recusa a importação antes de qualquer importador rodar,
+  nos três modos (`E_IMPORTADOR_NOME_INVALIDO`).
 - **O que sai:** `workflow/diagrams/<id>.process` (com raias, atribuições e fluxos que a spec v1 não cobre),
   os scripts de evento em `workflow/scripts`, os literais e o ECM30 + SVG em `.resources` (pelo `regenerar`).
 - **Portões antes de gravar:** a Fluiggers valida o `.process` sem erro; todo número de atividade e de
   ligação do ECM30 aparece num id (menos o par de eventos de link "envia" → "recebe", que o Studio guarda
-  no evento e não como fluxo); e o ECM30 que o conversor oficial gera desse `.process` tem exatamente os
-  números do servidor. Qualquer diferença dá `E_IMPORTADOR_IDS`, sem gravar nada. Processo sem nenhuma
-  atividade no servidor dá `E_IMPORTADOR_VAZIO`.
+  no evento e não como fluxo); e o ECM30 regenerado desse `.process` tem exatamente os números do servidor.
+  No Studio, essa conferência é feita com o conversor oficial; no TS, com o gerador TS, dentro da CLI do fork.
+  Qualquer diferença dá `E_IMPORTADOR_IDS`, sem gravar nada. Processo sem nenhuma atividade no servidor dá
+  `E_IMPORTADOR_VAZIO`.
+- **O que o TS aceita com aviso, e o Studio recusa ou erra:** os tipos com que o importador do Studio falha
+  (`bpmnType` 11, 15, 31, 33, 34, 38, 61, 62, 67 e 83), a tarefa sem nome e a ligação para o "recebe link" que
+  não vem de um intermediário (`W_IMPORTADOR`); a ligação com ponta inexistente, descartada como no Studio
+  (`W_IMPORTADOR_LIGACAO_DESCARTADA`); e o banco de dados (`W_IMPORTADOR_BANCO_DE_DADOS`). Processo sem evento
+  final também sai com aviso (`W_IMPORTADOR_SEM_EVENTO_FINAL`), mas sem ECM30 nem SVG: o gerador TS recusa
+  gerá-los até haver um evento final.
 - **Conferido em 195 processos reais** (projeto de um cliente, só localmente): 183 importam com todos os
   números iguais aos do servidor; os 12 restantes não têm atividade.
 - **Sem sobrescrever:** `.process`, scripts e literais locais diferentes do servidor são mantidos (o
   `.process` diferente recusa com `E_PROCESS_EXISTE`; script diferente avisa com `W_SCRIPT_LOCAL_DIFERENTE`).
   Com `sobrescrever`, o atual vai para `workflow/.resources/.backups/`.
-- **Requisitos:**
+- **Requisitos do `oficial`** (e do Studio no `comparar`):
   - conversor **e** importador da mesma versão do Studio no cache (`fluig-mcp instalar-conversor`): mais 17
     JARs (13,4 MB) em `~/.fluig-mcp/importador/<versão>/`, conferidos por SHA-256 a cada execução. O 1.8.2.0
     baixa; o 2.0.0.2 só por `--de`, e o que faltar na fonte (o SWT do Mac num Studio 2.0 de Windows, por
@@ -431,7 +486,8 @@ o ECM30 do servidor (só leitura). O fluxo para nova versão fica: `fluig_flow_i
   - **Java 8 ou superior x64** (`FLUIG_MCP_JAVA_IMPORTADOR`; no macOS o comando procura sozinho com
     `/usr/libexec/java_home -a x86_64`). O desenho do Studio mede o texto pelo SWT, que no Eclipse Neon só
     existe para x86_64: no Mac com chip Apple esse Java roda sob Rosetta;
-  - macOS ou Windows. Linux ainda não (`E_IMPORTADOR_PLATAFORMA`).
+  - macOS ou Windows. No Linux, o Studio não roda (`E_IMPORTADOR_PLATAFORMA`): use `fluiggers`. O `comparar`
+    grava o do TS, com `W_IMPORTADOR_SEM_GABARITO`.
 - **O que ainda difere do servidor** (comparando o ECM30 regenerado com o publicado):
   - o Studio 1.8.2.0 não conhece `icon`, `processCategoryId`, `formIdV2` e `managedScript`; o 2.0.0.2 só não
     conhece `managedScript`. O aviso `W_IMPORTADOR_ITENS_DESCONHECIDOS` lista o que ficou de fora. Na
@@ -439,8 +495,9 @@ o ECM30 do servidor (só leitura). O fluxo para nova versão fica: `fluig_flow_i
   - o `.process` só guarda a ordem dos campos descritores, e o conversor os numera por ela (1, 2, 3…): o
     `fluig_flow_deploy` com `novo=false` reaplica o `slotId` do servidor quando os campos e a ordem são os
     mesmos (`W_SLOTS_DO_SERVIDOR`); se você reordenou no editor, vale a numeração nova (`W_SLOTS_REORDENADOS`).
-- **Teste com o Studio de verdade:** `FLUIG_DEMO_IMPORTADOR=1 node --test test/flow-importar-demo.test.js`
-  (fora disso, o `npm test` não roda Java).
+- **Teste com o Studio de verdade:** `FLUIG_DEMO_IMPORTADOR=1 node --test test/flow-importar-demo.test.js`,
+  que também roda o `comparar` nas fixtures públicas. Fora disso, o `npm test` não roda Java: testa o TS de
+  verdade e o Studio por um Java falso.
 - **Ponte:** fonte e `.class` versionados, com SHA-256 conferido antes de cada execução. Para recompilar:
   `node scripts/compilar-ponte-importador.mjs [--javac <caminho>]` (exige JDK e o importador 1.8.2.0 no cache)
   e copie os hashes impressos para `HASHES_PONTE_IMPORTADOR` em `src/flow/importar.js`.

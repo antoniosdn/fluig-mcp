@@ -252,7 +252,8 @@ export async function flowRegenerate(client, args, internos = {}) {
 
 /**
  * Importa um processo do servidor como o Studio faz (ids = números do servidor). Lê o ECM30 e grava só em
- * disco local, com `projeto`; sem ele, devolve o conteúdo. Ganchos de teste só por `internos`.
+ * disco local, com `projeto`; sem ele, devolve o conteúdo. `importador`: comparar (padrão até a Etapa 7 do
+ * plano-importador-ts.md), fluiggers (só o TS, sem Java) ou oficial (só o Studio). Ganchos de teste só por `internos`.
  */
 export async function flowImport(client, args, internos = {}) {
   const { processId, version } = args;
@@ -262,9 +263,12 @@ export async function flowImport(client, args, internos = {}) {
   const r = await importarEcm30(xml, {
     processId,
     versaoAlvo: args.versaoAlvo,
+    importador: args.importador,
     projeto: args.projeto,
     sobrescrever: args.sobrescrever === true,
     servidor: args.env || 'fluig-mcp',
+    registro: i.registro,
+    _executarTs: i._executarTs,
     cache: args.cache,
     executar: i.executar,
     java: i.java,
@@ -279,6 +283,7 @@ export async function flowImport(client, args, internos = {}) {
   const incluir = args.incluirConteudo === true || !args.projeto;
   const semConteudo = (s) => (incluir ? s : Object.fromEntries(Object.entries(s).filter(([k]) => k !== 'conteudo')));
   const arquivo = (a) => {
+    if (!a) return null;
     const o = { caminho: a.caminho, bytes: a.bytes };
     if ('alterado' in a) o.alterado = a.alterado;
     if (a.backup) o.backup = a.backup;
@@ -290,7 +295,10 @@ export async function flowImport(client, args, internos = {}) {
     processId,
     version: version !== undefined && version !== null ? version : 'corrente',
     versaoAlvo: args.versaoAlvo,
+    importador: r.importador,
+    gravado: r.gravado,
     versaoStudio: r.versaoStudio,
+    ...(r.comparacao ? { comparacao: r.comparacao } : {}),
     ids: r.ids,
     formId: r.formId,
     process: arquivo(r.process),

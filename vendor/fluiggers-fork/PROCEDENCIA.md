@@ -1,18 +1,33 @@
 # Procedência do vendor `fluiggers-fork`
 
-Recorte do build do fork **antoniosdn/fluig-vscode-extension**, commit `f394d27` (branch
-`feat/fluxo-automatico-paralelo`, sobre o `a866d44` do PR https://github.com/fluiggers/fluig-vscode-extension/pull/103; aceita fluxo manual e automático por prazo entre os mesmos elementos), licença MIT,
-© 2020 Bruno Gasparetto (ver `LICENSE.txt`). Build: `npm run package` (webpack, modo produção), reprodutível.
+Recorte do build do fork **antoniosdn/fluig-vscode-extension** (https://github.com/antoniosdn/fluig-vscode-extension.git), tag anotada pública `importador-v1`,
+commit `d113201`. É o merge da `feat/fluxo-automatico-paralelo` (`f394d27`: fluxo manual e automático por
+prazo entre os mesmos elementos) na `feat/importador-ecm30` (importador ECM30 → `.process`), sobre o `a866d44`
+do PR https://github.com/fluiggers/fluig-vscode-extension/pull/103. Licença MIT, © 2020 Bruno Gasparetto (ver
+`LICENSE.txt`).
 
-Usado para o ECM30 sem Java nem Fluig Studio e para a CLI `fluig-bpmn`. Quando a correção sair numa versão
-oficial da extensão, troque este vendor pelo da versão oficial.
+Todas as peças saem desse único commit. Usado para o ECM30 sem Java nem Fluig Studio e para a CLI `fluig-bpmn`
+(edição e importação). Quando as correções saírem numa versão oficial da extensão, troque este vendor pelo dela.
+
+## Build reprodutível
+
+Clone limpo da tag na pasta fixa `/tmp/fluiggers-fork-build`, `npm ci` e `npm run package` (webpack, modo produção). A
+pasta é fixa porque os ids de módulo do webpack dependem do caminho: o mesmo commit compilado em outra pasta dá
+outro hash. Dois builds seguidos nessa pasta dão os mesmos SHA-256. Para reproduzir e conferir:
+
+```
+node scripts/vendor-fluiggers-fork.mjs --tag importador-v1 --conferir
+```
+
+Sem `--conferir`, regrava o vendor. Com `--sem-build`, usa o build que já está na pasta.
 
 ## Arquivos de origem
 
 | Arquivo | SHA-256 |
 |---|---|
 | `dist/extension.js` | `4983318905b740fc53990c63b8b40eab4de106264b3126c8f0fda81c674c33c1` |
-| `dist/fluig-bpmn.js` | `e2ab797298433c418f159363f22ed7262206aefb2c4c109b49284893ea826398` |
+| `dist/fluig-bpmn.js` | `993f8f02a6db633a57b7de165557eaaa03e4abfdb6d71b8e52f48f0e8c2694d3` |
+| `runtime/bpmn/creation-template.process.gz.b64` | `14ded7b88e745e70c877c6fab0ecc9c4076cb55aa80a4ae8e1ac4c025fe2e9c6` |
 
 ## Recorte `ecm30.cjs`
 
@@ -22,7 +37,10 @@ Nenhum usa `vscode`. Cada módulo é o texto exato do bundle.
 
 ## `fluig-bpmn.cjs`
 
-Cópia byte a byte de `dist/fluig-bpmn.js`, com extensão .cjs (este pacote é ESM). Externos: só módulos `node:` do próprio Node.
+Cópia byte a byte de `dist/fluig-bpmn.js`, com extensão .cjs (este pacote é ESM). Externos: só módulos `node:` do
+próprio Node. Serve à edição (`fluig-mcp bpmn`) e ao `importarEcm30` (`fluig-bpmn import`, em
+`src/flow/importar.js`): até o commit `1b2dd2e` o importador vinha de um `fluig-bpmn-import.cjs` à parte,
+porque a branch dele ainda não tinha o `f394d27`.
 
 ## `runtime/bpmn/creation-template.process.gz.b64`
 

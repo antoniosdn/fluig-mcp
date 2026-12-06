@@ -5,7 +5,42 @@ versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Adicionado
+
+- Importador ECM30 → `.process` em TypeScript, sem Java nem Studio: `fluig_flow_import` e `fluig-mcp importar`
+  ganham `importador` (`--importador comparar|fluiggers|oficial`, ou `--oficial` / `--fluiggers`). O
+  `fluiggers` roda o comando `import` da CLI `fluig-bpmn` do fork da extensão (tag `importador-v1`), a mesma
+  `vendor/fluiggers-fork/fluig-bpmn.cjs` da edição, conferida por SHA-256. Ela já descarta os campos que o
+  decoder do Studio omite no export REST v2.
+  Ela é chamada sempre com `--fluig-version` e `--server-id`. Os códigos da CLI viram os do mcp-fluig:
+  `E_IMPORTADOR_ECM30` → `E_ECM30_INVALIDO`, o desconhecido → `E_IMPORTADOR_FALHOU`, e o resto igual. O mapa
+  `ids` é derivado do `.process`. O `oficial` é o caminho de antes, pela ponte Java.
+- Modo `comparar`, o padrão durante o período de comparação: roda o TS e o Studio no mesmo ECM30, compara
+  (`src/flow/comparar-importador.js`) e grava o do **Studio**. Compara o modelo por id, o desenho a 0 px com as
+  referências resolvidas, scripts, literais, `formId` e o ECM30 regenerado pelo gerador TS. Devolve
+  `comparacao: { igual, bytesIguais, diferencas, tempoMs }`. Havendo diferença:
+  - avisa `W_IMPORTADOR_DIVERGE`;
+  - guarda os dois `.process` em `workflow/.resources/.comparacao/`, fora do git.
+
+  Sem Studio ou Java x64, grava o do TS com `W_IMPORTADOR_SEM_GABARITO`. Studio que cai sem julgar o ECM30
+  (timeout, JVM, classe, saída sem resultado) é `E_IMPORTADOR_STUDIO_FALHOU`: o `comparar` grava o TS com
+  `W_IMPORTADOR_STUDIO_FALHOU`, sem contar divergência; a recusa por conteúdo continua `E_IMPORTADOR_FALHOU`.
+  Cada comparação vai para `~/.fluig-mcp/importador-comparacoes.jsonl`, sem nome de processo.
+- `E_IMPORTADOR_NOME_INVALIDO`: evento do ECM30 cujo id não serve como nome de arquivo (`/`, `\`, `..`,
+  controle) recusa a importação antes de qualquer importador, nos três modos. `E_IMPORTADOR_IDA_E_VOLTA` e
+  `E_IMPORTADOR_MODO` são novos.
+
 ### Corrigido
+
+- Importar processo com acento no processId falhava no SVG: o renderizador do vendor 3.0.1 recusa esse
+  processId. Na importação, o SVG deixa de ser portão (`regenerar` com `svgOpcional`). A falha vira o aviso
+  `W_SVG_FALHOU`, e o `.process`, os scripts e o ECM30 são gravados. `regenerar` e `fluig_flow_deploy`
+  continuam recusando esse processo. O SVG anterior do projeto, que não corresponde ao `.process` novo, vai
+  para `.backups` (`W_SVG_ANTERIOR_REMOVIDO`); no processo sem evento final importado pelo TS, o ECM30 e o SVG
+  anteriores também (`W_RECURSOS_ANTERIORES_REMOVIDOS`, ou `W_RECURSOS_ANTERIORES_MANTIDOS` se o `.process`
+  não mudou).
+- README: a frase "a importação pela extensão Fluiggers renumera" estava errada. A extensão publicada não tem
+  importador; quem renumerava era o caminho antigo do próprio mcp-fluig (ECM30 → spec v1 → `.process`).
 
 - `fluig-mcp bpmn`: toda operação que cria elemento ou fluxo falhava com "O catálogo visual interno para
   criação de elementos não foi encontrado.", porque o vendor não trazia o modelo visual da extensão. O
@@ -14,6 +49,12 @@ versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
 ### Mudado
 
+- Vendor `fluiggers-fork` refeito da tag pública `importador-v1` do fork (commit `d113201`, merge da
+  `feat/fluxo-automatico-paralelo` na `feat/importador-ecm30`): o recorte do ECM30, a CLI `fluig-bpmn` e o modelo
+  visual saem desse único commit, e a CLI única serve à edição e ao `import` (sai o `fluig-bpmn-import.cjs`).
+  `scripts/vendor-fluiggers-fork.mjs --tag importador-v1 [--conferir]` clona a tag em `/tmp/fluiggers-fork-build`,
+  compila e confere os SHA-256: o build é reprodutível nessa pasta fixa. O gerador de ECM30 não muda (mesmo
+  `dist/extension.js`).
 - Vendor `fluiggers-fork` no commit `f394d27` do fork (branch `feat/fluxo-automatico-paralelo`): a CLI
   aceita um fluxo manual e um automático por prazo entre os mesmos dois elementos (`createConnection` com
   `connection.automatic: true`), como a fila de vencimento com antecipação manual. O recorte do ECM30 não muda
@@ -48,7 +89,8 @@ Versão do fork antoniosdn/fluig-mcp, sobre a 1.3.0 do original.
   `PROCEDENCIA.md` com commit e hashes; `--conferir` só confere.
 - `fluig_flow_import` e `fluig-mcp importar`: importam um processo do servidor como o "importar processo"
   do Fluig Studio, pela ponte Java `src/flow/ponte-importador/` e o importador do próprio Studio. O
-  `.process` sai com os ids iguais aos números do servidor (a importação pela Fluiggers renumerava), com
+  `.process` sai com os ids iguais aos números do servidor (o caminho antigo do mcp-fluig, ECM30 → spec v1 →
+  `.process`, renumerava), com
   raias, scripts de evento e literais. Antes de gravar, é conferido pela Fluiggers e o ECM30 que o
   conversor oficial gera dele precisa ter os mesmos números de atividades e ligações do servidor.
   Exige Java 8+ x64 (no Mac com chip Apple, sob Rosetta); macOS e Windows.

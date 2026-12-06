@@ -214,7 +214,7 @@ async function lerSeExiste(caminho) {
 /**
  * @param {string} caminhoProcess caminho do .process
  * @param {{versao?: '1.8.2'|'2.0', conversor?: 'auto'|'fluiggers'|'oficial'|'proprio', cache?: string, java?: string,
- *          gravar?: boolean, executar?: Function, agora?: Function}} opcoes
+ *          gravar?: boolean, svgOpcional?: boolean, executar?: Function, agora?: Function}} opcoes
  */
 export async function regenerar(caminhoProcess, opcoes = {}) {
   const { versao = '1.8.2', conversor = 'auto', cache, gravar = true, agora = () => new Date() } = opcoes;
@@ -280,25 +280,54 @@ export async function regenerar(caminhoProcess, opcoes = {}) {
     avisos.push(...r.avisos);
   }
 
-  const svgTexto = F.renderProcessImageSvg(texto);
-  if (typeof svgTexto !== 'string' || !RE_SVG.test(svgTexto)) {
-    throw new ErroFluxo('E_SVG_INVALIDO', 'O renderizador do vendor não devolveu um SVG válido. Confira o .process.');
+  // O renderizador do vendor 3.0.1 recusa, por exemplo, processId com acento. Com svgOpcional (importação), a falha
+  // vira aviso e o ECM30 segue; sem ela, continua recusando.
+  let svgTexto;
+  try {
+    svgTexto = F.renderProcessImageSvg(texto);
+  } catch (e) {
+    svgTexto = new ErroFluxo('E_SVG_INVALIDO', `O renderizador do vendor recusou o .process: ${(e && e.message) || e}`);
   }
-  const svgBuf = Buffer.from(svgTexto, 'utf8');
+  if (!(svgTexto instanceof ErroFluxo) && (typeof svgTexto !== 'string' || !RE_SVG.test(svgTexto))) {
+    svgTexto = new ErroFluxo('E_SVG_INVALIDO', 'O renderizador do vendor não devolveu um SVG válido. Confira o .process.');
+  }
+  let svgBuf = null;
+  if (svgTexto instanceof ErroFluxo) {
+    if (!opcoes.svgOpcional) throw svgTexto;
+    avisos.push({ codigo: 'W_SVG_FALHOU', mensagem: `${svgTexto.message} O ECM30 foi gerado; o SVG não.` });
+  } else {
+    svgBuf = Buffer.from(svgTexto, 'utf8');
+  }
 
-  const { ecm30, svg } = await gravarRecursos(dirRecursos, nomeBase, ecm30Buf, svgBuf, { gravar, agora });
+  const { ecm30, svg } = await gravarRecursos(dirRecursos, nomeBase, ecm30Buf, svgBuf, { gravar, agora, avisos });
   return { processo: abs, conversor: infoConversor, ecm30, svg, avisos };
 }
 
 /**
- * Grava <dirRecursos>/<nomeBase>.ecm30.xml e .processimage.svg: só o que mudou, com backup do ECM30
- * anterior em .backups/. Com gravar=false só devolve a descrição. Usado por regenerar e importar.
+ * Move um recurso que não corresponde mais ao .process para <dirRecursos>/.backups/. Devolve o caminho do backup,
+ * ou null se o arquivo não existe.
  */
-export async function gravarRecursos(dirRecursos, nomeBase, ecm30Buf, svgBuf, { gravar = true, agora = () => new Date() } = {}) {
+export async function moverParaBackup(dirRecursos, caminho, nome, agora = () => new Date()) {
+  if ((await lerSeExiste(caminho)) === null) return null;
+  const dirBackups = join(dirRecursos, '.backups');
+  await mkdir(dirBackups, { recursive: true });
+  const destino = join(dirBackups, `${nome}.${agora().toISOString().replace(/[:.]/g, '-')}.bak`);
+  await rename(caminho, destino);
+  return destino;
+}
+
+/**
+ * Grava <dirRecursos>/<nomeBase>.ecm30.xml e .processimage.svg: só o que mudou, com backup do ECM30
+ * anterior em .backups/. Com svgBuf null (o SVG não pôde ser gerado), o SVG anterior não corresponde ao .process:
+ * vai para .backups/ e entra W_SVG_ANTERIOR_REMOVIDO em `avisos`. Com gravar=false só devolve a descrição.
+ * Usado por regenerar e importar.
+ */
+export async function gravarRecursos(dirRecursos, nomeBase, ecm30Buf, svgBuf, { gravar = true, agora = () => new Date(), avisos = [] } = {}) {
   const caminhoEcm = join(dirRecursos, `${nomeBase}.ecm30.xml`);
   const caminhoSvg = join(dirRecursos, `${nomeBase}.processimage.svg`);
   const ecm30 = { caminho: caminhoEcm, conteudo: ecm30Buf.toString('utf8'), bytes: ecm30Buf.length, alterado: false, backup: null };
-  const svg = { caminho: caminhoSvg, conteudo: svgBuf.toString('utf8'), bytes: svgBuf.length, alterado: false };
+  // svgBuf null: só o ECM30 (o SVG não pôde ser gerado; o anterior, se houver, vai para .backups)
+  const svg = svgBuf ? { caminho: caminhoSvg, conteudo: svgBuf.toString('utf8'), bytes: svgBuf.length, alterado: false } : null;
 
   if (gravar) {
     await mkdir(dirRecursos, { recursive: true });
@@ -315,10 +344,20 @@ export async function gravarRecursos(dirRecursos, nomeBase, ecm30Buf, svgBuf, { 
       await gravarAtomico(caminhoEcm, ecm30Buf);
       ecm30.alterado = true;
     }
-    const atualSvg = await lerSeExiste(caminhoSvg);
-    if (!atualSvg || !ehIgual(atualSvg, svgBuf)) {
-      await gravarAtomico(caminhoSvg, svgBuf);
-      svg.alterado = true;
+    if (svgBuf) {
+      const atualSvg = await lerSeExiste(caminhoSvg);
+      if (!atualSvg || !ehIgual(atualSvg, svgBuf)) {
+        await gravarAtomico(caminhoSvg, svgBuf);
+        svg.alterado = true;
+      }
+    } else {
+      const backup = await moverParaBackup(dirRecursos, caminhoSvg, `${nomeBase}.processimage.svg`, agora);
+      if (backup) {
+        avisos.push({
+          codigo: 'W_SVG_ANTERIOR_REMOVIDO',
+          mensagem: `O SVG anterior (${caminhoSvg}) não corresponde ao .process gravado e foi movido para ${backup}.`,
+        });
+      }
     }
   }
   return { ecm30, svg };
