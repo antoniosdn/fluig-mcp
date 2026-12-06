@@ -5,6 +5,8 @@ versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.4.0-fork.1] — 2026-12-06
+
 ### Adicionado
 
 - Importador ECM30 → `.process` em TypeScript, sem Java nem Studio: `fluig_flow_import` e `fluig-mcp importar`
