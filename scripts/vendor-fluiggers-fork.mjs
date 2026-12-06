@@ -2,9 +2,13 @@
 // Gera vendor/fluiggers-fork/ a partir do build do fork antoniosdn/fluig-vscode-extension (MIT):
 //   - ecm30.cjs: recorte de dist/extension.js com o gerador de ECM30 (generateEcm30) e o leitor de eventos
 //     (readEcm30Events), em TypeScript compilado, sem Java nem Fluig Studio;
-//   - fluig-bpmn.cjs: a CLI fluig-bpmn inteira (dist/fluig-bpmn.js; .cjs porque este pacote é ESM).
+//   - fluig-bpmn.cjs: a CLI fluig-bpmn inteira (dist/fluig-bpmn.js; .cjs porque este pacote é ESM);
+//   - fluig-bpmn-import.cjs: a CLI fluig-bpmn do commit do importador ECM30 → .process (branch feat/importador-ecm30),
+//     usada só para `fluig-bpmn import`. É outra branch, que ainda não tem a correção do fluxo automático paralelo
+//     (f394d27): por isso fica num arquivo à parte e a CLI de edição continua a do COMMIT.
 // Só LÊ texto: nunca executa nem importa o código da extensão.
-//   node scripts/vendor-fluiggers-fork.mjs <pasta do fork, já compilada com `npm run package`> [--conferir]
+//   node scripts/vendor-fluiggers-fork.mjs <pasta do fork no COMMIT, compilada com `npm run package`> \
+//        --importador <pasta do fork no COMMIT_IMPORTADOR, compilada> [--conferir]
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -14,6 +18,11 @@ import vm from 'node:vm';
 // Commit do fork (branch feat/fluxo-automatico-paralelo, sobre o a866d44 do PR fluiggers/fluig-vscode-extension#103) e os
 // hashes do build de produção dele (`npm run package`, reprodutível).
 export const COMMIT = 'f394d27';
+// Commit do importador (branch local feat/importador-ecm30, sobre o a866d44; não enviada ao GitHub).
+export const COMMIT_IMPORTADOR = '24315e2';
+const ORIGEM_IMPORTADOR = {
+  'dist/fluig-bpmn.js': '22e4b5ba4fb94c9ea4ed86c1689b3d6791ba2dfd3ca3bb10ba8b7075aa8e7e9b',
+};
 const DESTINO = join(dirname(fileURLToPath(import.meta.url)), '..', 'vendor', 'fluiggers-fork');
 const ORIGEM = {
   'dist/extension.js': '4983318905b740fc53990c63b8b40eab4de106264b3126c8f0fda81c674c33c1',
@@ -36,8 +45,12 @@ const falhar = (msg) => {
 
 const args = process.argv.slice(2);
 const conferir = args.includes('--conferir');
-const pasta = args.find((a) => !a.startsWith('--'));
-if (!pasta) falhar('uso: node scripts/vendor-fluiggers-fork.mjs <pasta do fork compilada> [--conferir]');
+const iImp = args.indexOf('--importador');
+const pastaImportador = iImp >= 0 ? args[iImp + 1] : null;
+const pasta = args.find((a, i) => !a.startsWith('--') && i !== iImp + 1);
+if (!pasta || !pastaImportador) {
+  falhar('uso: node scripts/vendor-fluiggers-fork.mjs <pasta do fork compilada> --importador <pasta do fork no commit do importador, compilada> [--conferir]');
+}
 
 const bytes = {};
 for (const [rel, esperado] of Object.entries(ORIGEM)) {
@@ -46,6 +59,20 @@ for (const [rel, esperado] of Object.entries(ORIGEM)) {
     falhar(`${rel}: SHA-256 ${sha(bytes[rel])}, esperado ${esperado}. Compile o commit ${COMMIT} do fork com \`npm run package\`.`);
   }
 }
+const bytesImportador = {};
+for (const [rel, esperado] of Object.entries(ORIGEM_IMPORTADOR)) {
+  bytesImportador[rel] = readFileSync(join(pastaImportador, rel));
+  if (sha(bytesImportador[rel]) !== esperado) {
+    falhar(`${rel} (importador): SHA-256 ${sha(bytesImportador[rel])}, esperado ${esperado}. Compile o commit ${COMMIT_IMPORTADOR} do fork com \`npm run package\`.`);
+  }
+}
+if (!readFileSync(join(pastaImportador, 'LICENSE')).equals(bytes.LICENSE)) falhar('LICENSE do commit do importador difere da do COMMIT');
+const cliImportador = bytesImportador['dist/fluig-bpmn.js'].toString('utf8');
+if (!cliImportador.includes('importCommand') || !cliImportador.includes('E_IMPORTADOR_IDS')) falhar('a CLI do commit do importador não tem o comando import');
+for (const r of cliImportador.matchAll(/require\("([^"]*)"\)/g)) {
+  if (!r[1].startsWith('node:')) falhar(`fluig-bpmn-import: require("${r[1]}") fora dos módulos node:`);
+}
+
 const licenca = bytes.LICENSE.toString('utf8');
 if (!/MIT License/.test(licenca) || !/Bruno Gasparetto/.test(licenca)) falhar('LICENSE do fork não é a MIT de Bruno Gasparetto');
 
@@ -121,6 +148,7 @@ oficial da extensão, troque este vendor pelo da versão oficial.
 |---|---|
 | \`dist/extension.js\` | \`${ORIGEM['dist/extension.js']}\` |
 | \`dist/fluig-bpmn.js\` | \`${ORIGEM['dist/fluig-bpmn.js']}\` |
+| \`dist/fluig-bpmn.js\` do commit \`${COMMIT_IMPORTADOR}\` (importador) | \`${ORIGEM_IMPORTADOR['dist/fluig-bpmn.js']}\` |
 
 ## Recorte \`ecm30.cjs\`
 
@@ -132,6 +160,15 @@ Nenhum usa \`vscode\`. Cada módulo é o texto exato do bundle.
 
 Cópia byte a byte de \`dist/fluig-bpmn.js\`, com extensão .cjs (este pacote é ESM). Externos: só módulos \`node:\` do próprio Node.
 
+## \`fluig-bpmn-import.cjs\`
+
+Cópia byte a byte de \`dist/fluig-bpmn.js\` do commit \`${COMMIT_IMPORTADOR}\` do mesmo fork, branch
+\`feat/importador-ecm30\` (sobre o \`a866d44\`). **Essa branch é local: não foi enviada ao GitHub.** Para
+reproduzir o build é preciso o clone local do fork com ela. Traz o comando \`fluig-bpmn import\` (ECM30 do servidor →
+\`.process\`, scripts e literais com os números do servidor, como o importador do Studio, sem Java), usado só pelo
+\`importarEcm30\` (\`src/flow/importar.js\`). Fica à parte porque essa branch não tem o \`${COMMIT}\`: a CLI de edição
+continua sendo \`fluig-bpmn.cjs\`. O gerador de ECM30 (\`src/core/ecm30/generate.ts\`) é o mesmo nos dois commits.
+
 ## \`runtime/bpmn/creation-template.process.gz.b64\`
 
 Cópia byte a byte do modelo visual do fork. A CLI procura \`runtime/bpmn/\` a partir do próprio diretório; sem ele,
@@ -142,6 +179,7 @@ const saida = {
   'LICENSE.txt': bytes.LICENSE,
   'ecm30.cjs': Buffer.from(ecm30Cjs, 'utf8'),
   'fluig-bpmn.cjs': bytes['dist/fluig-bpmn.js'],
+  'fluig-bpmn-import.cjs': bytesImportador['dist/fluig-bpmn.js'],
   'runtime/bpmn/creation-template.process.gz.b64': bytes['runtime/bpmn/creation-template.process.gz.b64'],
   'PROCEDENCIA.md': Buffer.from(procedencia, 'utf8'),
 };

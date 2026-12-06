@@ -13,6 +13,7 @@ oficial da extensão, troque este vendor pelo da versão oficial.
 |---|---|
 | `dist/extension.js` | `4983318905b740fc53990c63b8b40eab4de106264b3126c8f0fda81c674c33c1` |
 | `dist/fluig-bpmn.js` | `e2ab797298433c418f159363f22ed7262206aefb2c4c109b49284893ea826398` |
+| `dist/fluig-bpmn.js` do commit `24315e2` (importador) | `22e4b5ba4fb94c9ea4ed86c1689b3d6791ba2dfd3ca3bb10ba8b7075aa8e7e9b` |
 
 ## Recorte `ecm30.cjs`
 
@@ -23,6 +24,15 @@ Nenhum usa `vscode`. Cada módulo é o texto exato do bundle.
 ## `fluig-bpmn.cjs`
 
 Cópia byte a byte de `dist/fluig-bpmn.js`, com extensão .cjs (este pacote é ESM). Externos: só módulos `node:` do próprio Node.
+
+## `fluig-bpmn-import.cjs`
+
+Cópia byte a byte de `dist/fluig-bpmn.js` do commit `24315e2` do mesmo fork, branch
+`feat/importador-ecm30` (sobre o `a866d44`). **Essa branch é local: não foi enviada ao GitHub.** Para
+reproduzir o build é preciso o clone local do fork com ela. Traz o comando `fluig-bpmn import` (ECM30 do servidor →
+`.process`, scripts e literais com os números do servidor, como o importador do Studio, sem Java), usado só pelo
+`importarEcm30` (`src/flow/importar.js`). Fica à parte porque essa branch não tem o `f394d27`: a CLI de edição
+continua sendo `fluig-bpmn.cjs`. O gerador de ECM30 (`src/core/ecm30/generate.ts`) é o mesmo nos dois commits.
 
 ## `runtime/bpmn/creation-template.process.gz.b64`
 
