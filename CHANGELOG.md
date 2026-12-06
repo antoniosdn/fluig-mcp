@@ -5,7 +5,32 @@ versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Adicionado
+
+- Importador ECM30 → `.process` em TypeScript, sem Java nem Studio: `fluig_flow_import` e `fluig-mcp importar`
+  ganham `importador` (`--importador comparar|fluiggers|oficial`, ou `--oficial` / `--fluiggers`). O
+  `fluiggers` roda a CLI `fluig-bpmn import` do fork da extensão (commit `24315e2`, branch local
+  `feat/importador-ecm30`), embutida em `vendor/fluiggers-fork/fluig-bpmn-import.cjs` e conferida por SHA-256.
+  Ela é chamada sempre com `--fluig-version` e `--server-id`. Os códigos da CLI viram os do mcp-fluig:
+  `E_IMPORTADOR_ECM30` → `E_ECM30_INVALIDO`, o desconhecido → `E_IMPORTADOR_FALHOU`, e o resto igual. O mapa
+  `ids` é derivado do `.process`. O `oficial` é o caminho de antes, pela ponte Java.
+- Modo `comparar`, o padrão durante o período de comparação: roda o TS e o Studio no mesmo ECM30, compara
+  (`src/flow/comparar-importador.js`) e grava o do **Studio**. Compara o modelo por id, o desenho a 0 px com as
+  referências resolvidas, scripts, literais, `formId` e o ECM30 regenerado pelo gerador TS. Devolve
+  `comparacao: { igual, bytesIguais, diferencas, tempoMs }`. Havendo diferença:
+  - avisa `W_IMPORTADOR_DIVERGE`;
+  - guarda os dois `.process` em `workflow/.resources/.comparacao/`, fora do git.
+
+  Sem Studio ou Java x64, grava o do TS com `W_IMPORTADOR_SEM_GABARITO`. Cada comparação vai para
+  `~/.fluig-mcp/importador-comparacoes.jsonl`, sem nome de processo.
+- `E_IMPORTADOR_NOME_INVALIDO`: evento do ECM30 cujo id não serve como nome de arquivo (`/`, `\`, `..`,
+  controle) recusa a importação antes de qualquer importador, nos três modos. `E_IMPORTADOR_IDA_E_VOLTA` e
+  `E_IMPORTADOR_MODO` são novos.
+
 ### Corrigido
+
+- README: a frase "a importação pela extensão Fluiggers renumera" estava errada. A extensão publicada não tem
+  importador; quem renumerava era o caminho antigo do próprio mcp-fluig (ECM30 → spec v1 → `.process`).
 
 - `fluig-mcp bpmn`: toda operação que cria elemento ou fluxo falhava com "O catálogo visual interno para
   criação de elementos não foi encontrado.", porque o vendor não trazia o modelo visual da extensão. O
