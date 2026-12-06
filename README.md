@@ -333,6 +333,10 @@ fluig-mcp regenerar <arquivo.process> [1.8.2|2.0] [--oficial | --proprio] [--nao
   (`accessLevel` `NaN`, `bpmnVersion` e `selectColleague` divergentes do Studio); quando elas saírem numa versão
   oficial, o vendor passa a vir dela. Os scripts de `workflow/scripts` entram como eventos. Avisos do gerador
   saem como `W_GERADOR`.
+- **SVG:** sai de `renderProcessImageSvg`, recortado do mesmo build do fork (`vendor/fluiggers-fork/svg.cjs`), em
+  qualquer conversor. Aceita código de processo com espaço e acento, como o Fluig e o Studio, inclusive com
+  atividade de serviço, negócio ou script (o script é `<código>.<atividade>.js`). O renderizador do vendor 3.0.1
+  recusava esse código; nos processos sem acento, os dois dão o mesmo SVG, byte a byte.
 - **Comparado com o Studio:** numa amostra de processos reais, o resultado é igual ao do conversor oficial, salvo
   a ordem de eventos e de regras de anexo, `managedScript` (alvo 2.0; o Studio 2.0.0.2 não emite) e
   `engineAllocationConfiguration` vazio. O gerador também lê `.process` salvo pelo Studio 2.0, que o
@@ -449,9 +453,9 @@ que exporta o ECM30 do servidor (só leitura). O fluxo para nova versão fica: `
   `E_IMPORTADOR_NOME_INVALIDO`, `E_PROCESS_ID` e `E_VERSAO` continuam iguais. `E_IMPORTADOR_IDA_E_VOLTA` é
   novo: o gerador TS não regenera o ECM30 do `.process` importado. Qualquer outro código vira
   `E_IMPORTADOR_FALHOU`.
-- **processId com acento:** o renderizador de SVG do vendor 3.0.1 recusa esse processId. A importação grava o
-  `.process`, os scripts e o ECM30 com o aviso `W_SVG_FALHOU`, sem SVG. `regenerar` e `fluig_flow_deploy` ainda
-  recusam esse processo.
+- **processId com espaço e acento** (ex.: `reembolso - Solicitação de Reembolso`): importa com SVG, e `regenerar` e
+  `fluig_flow_deploy` aceitam. Se o renderizador falhar, a importação grava o `.process`, os scripts e o ECM30
+  com o aviso `W_SVG_FALHOU`, sem SVG; `regenerar` e `fluig_flow_deploy` recusam com `E_SVG_INVALIDO`.
 - **ECM30 e SVG nunca de outro `.process`:** sem SVG novo, o SVG anterior do projeto vai para
   `workflow/.resources/.backups/` (`W_SVG_ANTERIOR_REMOVIDO`). Processo sem evento final no TS não tem ECM30 nem
   SVG: com o `.process` trocado, os anteriores vão para `.backups` (`W_RECURSOS_ANTERIORES_REMOVIDOS`); com o
@@ -584,7 +588,8 @@ usam o FluiggersWidget, publicado pelo projeto deles ([fluig-widget-helper](http
 [MIT](LICENSE).
 
 Código de terceiros: `vendor/fluiggers-3.0.1/` contém um recorte da extensão Fluiggers para VS Code
-3.0.1 (MIT, © 2020 Bruno Gasparetto); ver `LICENSE.txt` e `PROCEDENCIA.md` da pasta.
+3.0.1 (MIT, © 2020 Bruno Gasparetto), e `vendor/fluiggers-fork/` um recorte e a CLI do build do fork
+antoniosdn/fluig-vscode-extension (mesma licença); ver `LICENSE.txt` e `PROCEDENCIA.md` de cada pasta.
 
 TOTVS, Fluig e RM/Corpore são marcas da TOTVS S.A. Este projeto é independente e não é afiliado,
 patrocinado nem endossado pela TOTVS.

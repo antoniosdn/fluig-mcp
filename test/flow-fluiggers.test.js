@@ -7,6 +7,7 @@ import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, unlinkSync, wri
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { carregarRenderizadorSvg } from '../src/flow/fluiggers-fork.js';
 import { carregarFluiggers, conferirPonte, DIR_PONTE, DIR_VENDOR, HASHES_PONTE, HASHES_VENDOR, MODULOS_RECORTE } from '../src/flow/fluiggers.js';
 
 const raiz = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -36,7 +37,6 @@ test('carrega o recorte e expõe a API', () => {
     F.parseProcess,
     F.validateProcess,
     F.buildProcessScaffold,
-    F.renderProcessImageSvg,
     F.editor.createIsolatedNode,
     F.editor.createSequenceFlow,
     F.editor.patchProcess,
@@ -51,20 +51,23 @@ test('carrega o recorte e expõe a API', () => {
   }
   assert.ok(F.templateCriacao.startsWith('<?xml version="1.0" encoding="ASCII"?>'));
   assert.equal(carregarFluiggers(), F);
+  // o SVG vem do renderizador do fork (carregarRenderizadorSvg): o do 3.0.1 recusava código com espaço ou acento
+  assert.equal(F.renderProcessImageSvg, undefined);
 });
 
-test('fumaça: processo sintético válido, SVG determinístico', () => {
+test('fumaça: processo sintético válido, SVG determinístico (renderizador do fork)', () => {
   const F = carregarFluiggers();
+  const { renderProcessImageSvg } = carregarRenderizadorSvg();
   const texto = montarFumaca(F);
   const v = F.validateProcess(F.parseProcess(texto));
   assert.equal(v.errors.length, 0, JSON.stringify(v.errors));
-  const svg = F.renderProcessImageSvg(texto);
+  const svg = renderProcessImageSvg(texto);
   assert.equal(typeof svg, 'string');
   assert.match(svg, /^(<\?xml[^>]*\?>\s*)?<svg/);
   assert.ok(svg.trimEnd().endsWith('</svg>'));
   assert.ok(svg.includes('Aprovar'));
   assert.equal(montarFumaca(F), texto);
-  assert.equal(F.renderProcessImageSvg(montarFumaca(F)), svg);
+  assert.equal(renderProcessImageSvg(montarFumaca(F)), svg);
   assert.match(texto, /^[\x00-\x7F]*$/);
 });
 

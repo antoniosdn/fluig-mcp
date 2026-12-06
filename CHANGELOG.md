@@ -5,6 +5,20 @@ versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Corrigido
+
+- SVG de processo com código com espaço e acento (ex.: `reembolso - Solicitação de Reembolso`) e atividade de
+  serviço, negócio ou script: o `regenerar`, o `fluig_flow_regenerate` e o `fluig_flow_deploy` recusavam com
+  `E_SVG_INVALIDO`, e a importação saía com `W_SVG_FALHOU` e sem SVG. O SVG agora vem de
+  `renderProcessImageSvg` do fork da extensão (tag `importador-v1`, novo recorte `vendor/fluiggers-fork/svg.cjs`,
+  SHA-256 conferido), que aceita esse código desde o `b425a5c` da extensão. O do vendor 3.0.1 exigia
+  `[A-Za-z0-9_.-]` no nome do script `<código>.<atividade>.js`. Nos 618 `.process` sem acento do corpus local,
+  os dois renderizadores dão o mesmo SVG, byte a byte.
+- O carregador do vendor 3.0.1 não expõe mais `renderProcessImageSvg`. O vendor fica: parse, validação, editor,
+  esqueleto da spec, leitura de gateway e a ponte Java do conversor oficial ainda saem dele.
+- `scripts/vendor-fluiggers-fork.mjs` gera os dois recortes (`ecm30.cjs`, sem mudança, e `svg.cjs`) com a mesma
+  regra de fechamento.
+
 ## [1.4.0-fork.1] — 2026-12-06
 
 ### Adicionado

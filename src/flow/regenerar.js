@@ -2,7 +2,7 @@
  * Regenera o ECM30 e o SVG de um .process, como a extensão Fluiggers faz ao salvar (passo 5.2):
  *   <projeto>/workflow/diagrams/<nome>.process  →  <projeto>/workflow/.resources/<nome>.ecm30.xml
  *                                                  <projeto>/workflow/.resources/<nome>.processimage.svg
- * ECM30 = gerador TS da Fluiggers (vendor/fluiggers-fork, sem Java nem Studio). Sob pedido: conversor oficial
+ * ECM30 = gerador TS da Fluiggers e SVG = renderizador do fork (vendor/fluiggers-fork, sem Java nem Studio). Sob pedido: conversor oficial
  * do Studio (Ecm30Bridge, Java), usado na conferência final da importação, ou o plano B (gerador próprio).
  * O .process nunca é escrito.
  */
@@ -13,7 +13,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { ErroFluxo } from './erro.js';
 import { VERSOES_ALVO } from './spec.js';
 import { carregarFluiggers, conferirPonte } from './fluiggers.js';
-import { carregarGeradorEcm30, VERSAO_GERADOR } from './fluiggers-fork.js';
+import { carregarGeradorEcm30, carregarRenderizadorSvg, VERSAO_GERADOR } from './fluiggers-fork.js';
 import { CONVERSORES, conferirConversor, dirCache, studioParaVersao } from './conversor.js';
 import { argumentosJava, executarPadrao, OPCOES_EXECUCAO, resolverJava, versaoJava } from './java.js';
 import { lerProcess } from './process.js';
@@ -280,16 +280,17 @@ export async function regenerar(caminhoProcess, opcoes = {}) {
     avisos.push(...r.avisos);
   }
 
-  // O renderizador do vendor 3.0.1 recusa, por exemplo, processId com acento. Com svgOpcional (importação), a falha
-  // vira aviso e o ECM30 segue; sem ela, continua recusando.
+  // SVG pelo renderizador do fork (svg.cjs), que aceita espaço e acento no código do processo; o do vendor 3.0.1
+  // recusava. Com svgOpcional (importação), uma falha vira aviso e o ECM30 segue; sem ela, recusa.
   let svgTexto;
   try {
-    svgTexto = F.renderProcessImageSvg(texto);
+    // _renderizarSvg: só para teste (simula falha do renderizador)
+    svgTexto = (opcoes._renderizarSvg || carregarRenderizadorSvg().renderProcessImageSvg)(texto);
   } catch (e) {
-    svgTexto = new ErroFluxo('E_SVG_INVALIDO', `O renderizador do vendor recusou o .process: ${(e && e.message) || e}`);
+    svgTexto = new ErroFluxo('E_SVG_INVALIDO', `O renderizador do SVG recusou o .process: ${(e && e.message) || e}`);
   }
   if (!(svgTexto instanceof ErroFluxo) && (typeof svgTexto !== 'string' || !RE_SVG.test(svgTexto))) {
-    svgTexto = new ErroFluxo('E_SVG_INVALIDO', 'O renderizador do vendor não devolveu um SVG válido. Confira o .process.');
+    svgTexto = new ErroFluxo('E_SVG_INVALIDO', 'O renderizador do SVG não devolveu um SVG válido. Confira o .process.');
   }
   let svgBuf = null;
   if (svgTexto instanceof ErroFluxo) {

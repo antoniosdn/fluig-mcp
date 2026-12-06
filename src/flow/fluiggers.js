@@ -1,5 +1,6 @@
 // Carregador do recorte da extensão Fluiggers 3.0.1 (MIT) guardado em vendor/fluiggers-3.0.1/.
-// Lê, valida, edita e desenha .process em Node puro, sem VS Code. Licença: LICENSE.txt da pasta;
+// Lê, valida e edita .process em Node puro, sem VS Code. O SVG do diagrama não sai mais daqui: o renderizador
+// 3.0.1 recusava código de processo com espaço ou acento; o do fork está em fluiggers-fork.js (svg.cjs). Licença: LICENSE.txt da pasta;
 // origem, hashes e módulos: PROCEDENCIA.md da pasta. Confere o SHA-256 dos arquivos e executa os
 // mesmos bytes conferidos, com um require restrito a node:path.
 import { readFileSync } from 'node:fs';
@@ -94,7 +95,6 @@ export function carregarFluiggers({ dir = DIR_VENDOR } = {}) {
   const m46377 = exigir('46377');
   const m41558 = exigir('41558');
   const m80072 = exigir('80072');
-  const m15201 = exigir('15201');
 
   const templateCriacao = gunzipSync(Buffer.from(b64.toString('utf8').trim(), 'base64')).toString('utf8');
 
@@ -103,7 +103,6 @@ export function carregarFluiggers({ dir = DIR_VENDOR } = {}) {
     parseProcess: m46377.parseProcess,
     validateProcess: m41558.validateProcess,
     buildProcessScaffold: m80072.buildProcessScaffold,
-    renderProcessImageSvg: m15201.renderProcessImageSvg,
     problemasConfiguracao: exigir('33496').elementConfigurationIssues,
     editor: exigir('51077'),
     gateway: exigir('71939'),

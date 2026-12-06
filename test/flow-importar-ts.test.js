@@ -280,17 +280,22 @@ test('flowImport: repassa importador e devolve comparacao; fluiggers roda sem Ja
   }
 });
 
-test('processId com acento: o renderizador do vendor 3.0.1 recusa o SVG; a importação segue com W_SVG_FALHOU', async () => {
+test('processId com espaço e acento e atividade de serviço: a importação gera o SVG, sem W_SVG_FALHOU', async () => {
   const projeto = tmp();
   try {
-    const xml = fixture('medicao_contrato').replaceAll('<processId>medicao_contrato</processId>', '<processId>medição_contrato</processId>');
+    // medicao_contrato tem servicetask9: o renderizador 3.0.1 recusava o nome do script "<código>.servicetask9.js"
+    const codigo = 'medição - Contrato de Serviço';
+    const xml = fixture('medicao_contrato').replaceAll('<processId>medicao_contrato</processId>', `<processId>${codigo}</processId>`);
+    assert.ok(xml.includes('<eventId>servicetask9</eventId>'));
     const r = await importarEcm30(xml, { importador: 'fluiggers', projeto, executar: semJava });
-    assert.equal(r.processId, 'medição_contrato');
-    assert.ok(r.avisos.some((a) => a.codigo === 'W_SVG_FALHOU'), r.avisos.map((a) => a.codigo).join(','));
-    assert.equal(r.svg, null);
-    assert.ok(existsSync(join(projeto, 'workflow', 'diagrams', 'medição_contrato.process')));
+    assert.equal(r.processId, codigo);
+    assert.ok(!r.avisos.some((a) => a.codigo === 'W_SVG_FALHOU'), r.avisos.map((a) => a.codigo).join(','));
+    assert.ok(r.svg && r.svg.caminho, 'importação devolve o SVG');
+    assert.ok(existsSync(join(projeto, 'workflow', 'diagrams', `${codigo}.process`)));
+    assert.ok(existsSync(join(projeto, 'workflow', 'scripts', `${codigo}.servicetask9.js`)));
     assert.deepEqual(numerosDoXml(readFileSync(r.ecm30.caminho, 'utf8')), numerosDoXml(xml));
-    assert.ok(!existsSync(join(projeto, 'workflow', '.resources', 'medição_contrato.processimage.svg')));
+    const svg = readFileSync(join(projeto, 'workflow', '.resources', `${codigo}.processimage.svg`), 'utf8');
+    assert.match(svg, /^(<\?xml[^>]*\?>\s*)?<svg/);
   } finally {
     limpar(projeto);
   }
@@ -304,8 +309,12 @@ test('SVG que não pôde ser gerado: o anterior do projeto vai para .backups (W_
     const svgVelho = join(dirRec, 'medição_contrato.processimage.svg');
     mkdirSync(dirRec, { recursive: true });
     writeFileSync(svgVelho, '<svg>de outro .process</svg>');
-    const r = await importarEcm30(xml, { importador: 'fluiggers', projeto, executar: semJava, agora: () => new Date(0) });
+    const falhar = () => {
+      throw new Error('renderizador indisponível');
+    };
+    const r = await importarEcm30(xml, { importador: 'fluiggers', projeto, executar: semJava, agora: () => new Date(0), _renderizarSvg: falhar });
     assert.equal(r.svg, null);
+    assert.ok(r.avisos.some((a) => a.codigo === 'W_SVG_FALHOU' && /renderizador indisponível/.test(a.mensagem)), r.avisos.map((a) => a.codigo).join(','));
     assert.ok(!existsSync(svgVelho), 'o SVG antigo não fica ao lado do ECM30 novo');
     const aviso = r.avisos.find((a) => a.codigo === 'W_SVG_ANTERIOR_REMOVIDO');
     assert.ok(aviso, r.avisos.map((a) => a.codigo).join(','));

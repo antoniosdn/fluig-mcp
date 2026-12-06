@@ -17,6 +17,7 @@ import {
   flowDeploy,
   flowRegenerate,
 } from '../src/flow/ferramentas.js';
+import { montarProcessoSintetico } from './_process-sintetico.js';
 
 const fixture = (nome) => readFileSync(new URL(`./fixtures/flow/${nome}.ecm30.xml`, import.meta.url), 'utf8');
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -704,4 +705,30 @@ test('flowDeploy: liberação recusada no formato 2.0 lê gatewayError e process
   assert.equal(r.publicado, false);
   assert.deepEqual(r.errosServidor, ['Gateway 6 - Aprovado? sem saída padrão.', 'Processo sem formulário.']);
   assert.deepEqual(r.errosPorTipo, { gatewayError: ['Gateway 6 - Aprovado? sem saída padrão.'], processError: ['Processo sem formulário.'] });
+});
+
+test('flowDeploy: processo com código com espaço e acento e atividade de serviço chega ao deployProcess com o SVG (novo e versão nova)', async () => {
+  const raiz = mkdtempSync(join(tmpdir(), 'proj-acento-'));
+  try {
+    const codigo = 'Solicitação de Teste - Área';
+    mkdirSync(join(raiz, 'workflow', 'diagrams'), { recursive: true });
+    const caminho = join(raiz, 'workflow', 'diagrams', `${codigo}.process`);
+    writeFileSync(caminho, montarProcessoSintetico({ codigo, gateway: false, servico: 'tratado' }).texto);
+    // a versão "do servidor" é o ECM30 do próprio .process (sem categoria): só para o novo=false seguir
+    const xmlServidor = (await flowRegenerate(clienteFalso(), { processo: caminho, versaoAlvo: '2.0', gravar: false, incluirConteudo: true })).ecm30.conteudo;
+    for (const novo of [true, false]) {
+      const c = clienteFalso({ papeis: ['admin'], xmlExport: xmlServidor });
+      const r = await flowDeploy(c, ENTRADA({ spec: undefined, processo: caminho, novo, conversor: 'auto' }));
+      assert.equal(r.publicado, true, JSON.stringify(r));
+      const d = c.chamadas.find((x) => x.fn === 'deployProcess');
+      assert.equal(d.opcoes.processId, codigo);
+      assert.equal(d.opcoes.isNew, novo);
+      assert.match(d.opcoes.svgXml, /^(<\?xml[^>]*\?>\s*)?<svg/);
+      assert.match(d.xml, new RegExp(`<processId>${codigo}</processId>`));
+      assert.equal(quantas(c, 'exportProcessXml'), novo ? 0 : 1);
+      if (!novo) assert.equal(c.chamadas.find((x) => x.fn === 'exportProcessXml').processId, codigo);
+    }
+  } finally {
+    rmSync(raiz, { recursive: true, force: true });
+  }
 });
