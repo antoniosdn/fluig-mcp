@@ -4,17 +4,17 @@
  *   fluig-mcp gerar <spec.json> --projeto <pasta> [1.8.2|2.0] [--sobrescrever] [--oficial | --proprio] [--cache <pasta>] [--java <caminho>]
  *   fluig-mcp instalar-conversor --de <pasta plugins | raiz do Eclipse | studio.zip> [--versao 1.8.2.0|2.0.0.2|todas] [--cache <pasta>] [--forcar] [--sem-importador]
  *   fluig-mcp instalar-conversor --baixar 1.8.2.0 [--cache <pasta>] [--forcar] [--sem-importador]
- *   fluig-mcp importar <arquivo.ecm30.xml> --projeto <pasta> [1.8.2|2.0] [--sobrescrever] [--servidor <nome>] [--cache <pasta>] [--java-importador <caminho>] [--java <caminho>]
+ *   fluig-mcp importar <arquivo.ecm30.xml> --projeto <pasta> [1.8.2|2.0] [--importador comparar|fluiggers|oficial | --oficial | --fluiggers] [--sobrescrever] [--servidor <nome>] [--cache <pasta>] [--java-importador <caminho>] [--java <caminho>]
  *   fluig-mcp bpmn <comando> [...]   (repassa para a CLI fluig-bpmn embutida: describe, catalog, ops, apply, render, validate, new)
  * `executarCli` devolve o código de saída: 0 ok, 1 erro de execução (ErroFluxo), 2 uso errado.
  */
 import { ErroFluxo, regenerar } from './regenerar.js';
 import { instalarConversor } from './conversor.js';
 import { gerarArtefatos } from './artefatos.js';
-import { importarEcm30 } from './importar.js';
+import { importarEcm30, IMPORTADORES_MODO, IMPORTADOR_PADRAO } from './importar.js';
 import { readFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
-import { caminhoCliBpmn } from './fluiggers-fork.js';
+import { caminhoCliBpmn, COMMIT_IMPORTADOR } from './fluiggers-fork.js';
 import { isAbsolute, resolve } from 'node:path';
 
 const USO = `Uso:
@@ -22,7 +22,7 @@ const USO = `Uso:
   fluig-mcp gerar <spec.json> --projeto <pasta> [1.8.2|2.0] [--sobrescrever] [--oficial | --proprio] [--cache <pasta>] [--java <caminho>]
   fluig-mcp instalar-conversor --de <pasta plugins | raiz do Eclipse | studio.zip> [--versao 1.8.2.0|2.0.0.2|todas] [--cache <pasta>] [--forcar] [--sem-importador]
   fluig-mcp instalar-conversor --baixar 1.8.2.0 [--cache <pasta>] [--forcar] [--sem-importador]
-  fluig-mcp importar <arquivo.ecm30.xml> --projeto <pasta> [1.8.2|2.0] [--sobrescrever] [--servidor <nome>] [--cache <pasta>] [--java-importador <caminho>] [--java <caminho>]
+  fluig-mcp importar <arquivo.ecm30.xml> --projeto <pasta> [1.8.2|2.0] [--importador comparar|fluiggers|oficial | --oficial | --fluiggers] [--sobrescrever] [--servidor <nome>] [--cache <pasta>] [--java-importador <caminho>] [--java <caminho>]
   fluig-mcp bpmn <comando> [...]   (CLI fluig-bpmn embutida; fluig-mcp bpmn help)`;
 
 class UsoErrado extends Error {}
@@ -162,9 +162,12 @@ export async function executarCli(argv, { saida = console.log, erro = console.er
       return 0;
     }
     if (comando === 'importar') {
-      const { pos, op } = analisar(resto, ['--projeto', '--servidor', '--cache', '--java-importador', '--java'], ['--sobrescrever']);
+      const { pos, op } = analisar(resto, ['--projeto', '--servidor', '--cache', '--java-importador', '--java', '--importador'], ['--sobrescrever', '--oficial', '--fluiggers']);
       if (pos.length < 1 || pos.length > 2) throw new UsoErrado('Informe o arquivo .ecm30.xml e, se quiser, a versão (1.8.2 ou 2.0).');
       if (!op['--projeto']) throw new UsoErrado('Informe --projeto <pasta> (raiz do projeto Fluig, onde fica workflow/).');
+      const modos = [op['--importador'], op['--oficial'] && 'oficial', op['--fluiggers'] && 'fluiggers'].filter(Boolean);
+      if (modos.length > 1) throw new UsoErrado('Use só um de --importador, --oficial e --fluiggers.');
+      if (modos[0] && !IMPORTADORES_MODO.includes(modos[0])) throw new UsoErrado(`--importador ${modos[0]} inválido; use ${IMPORTADORES_MODO.join(', ')}.`);
       let xml;
       try {
         xml = await readFile(pos[0], 'utf8');
@@ -173,6 +176,7 @@ export async function executarCli(argv, { saida = console.log, erro = console.er
       }
       const r = await importarEcm30(xml, {
         versaoAlvo: pos[1] || '1.8.2',
+        importador: modos[0] || IMPORTADOR_PADRAO,
         projeto: isAbsolute(op['--projeto']) ? op['--projeto'] : resolve(op['--projeto']),
         sobrescrever: !!op['--sobrescrever'],
         servidor: op['--servidor'] || 'fluig-mcp',
@@ -181,12 +185,22 @@ export async function executarCli(argv, { saida = console.log, erro = console.er
         java: op['--java'],
       });
       const estado = (alterado) => (alterado ? 'gravado' : 'sem mudança');
-      saida(`importador: Studio ${r.versaoStudio} (Java ${r.java.major} ${r.java.arquitetura})`);
+      const studio = r.versaoStudio ? `Studio ${r.versaoStudio} (Java ${r.java.major} ${r.java.arquitetura})` : null;
+      const gravado = r.gravado === 'studio' ? studio : `TS do fork da Fluiggers (${COMMIT_IMPORTADOR}, sem Java)`;
+      saida(`importador: ${r.importador}; gravado o do ${gravado}`);
+      if (r.comparacao) {
+        const c = r.comparacao;
+        const tempo = `TS ${c.tempoMs.fluiggers} ms, Studio ${c.tempoMs.studio} ms`;
+        if (c.igual === null) saida(`comparação: sem gabarito do Studio (${tempo})`);
+        else saida(`comparação: ${c.igual ? 'igual' : `diverge em ${c.diferencas.length} ponto(s)`}${c.bytesIguais ? ', .process idêntico byte a byte' : ''} (${tempo})`);
+        for (const d of c.diferencas.slice(0, 10)) saida(`  ${d.categoria}: ${d.detalhe}`);
+        if (c.pasta) saida(`  os dois .process: ${c.pasta}`);
+      }
       saida(`process: ${r.process.caminho} (${r.process.bytes} bytes, ${estado(r.process.alterado)})`);
       if (r.process.backup) saida(`backup: ${r.process.backup}`);
       for (const s of [...r.scripts, ...r.literais]) saida(`${s.acao}: ${s.arquivo}${s.backup ? ` (backup ${s.backup})` : ''}`);
-      saida(`ecm30: ${r.ecm30.caminho} (${r.ecm30.bytes} bytes, ${estado(r.ecm30.alterado)})`);
-      saida(`svg: ${r.svg.caminho} (${r.svg.bytes} bytes, ${estado(r.svg.alterado)})`);
+      if (r.ecm30) saida(`ecm30: ${r.ecm30.caminho} (${r.ecm30.bytes} bytes, ${estado(r.ecm30.alterado)})`);
+      if (r.svg) saida(`svg: ${r.svg.caminho} (${r.svg.bytes} bytes, ${estado(r.svg.alterado)})`);
       saida(`ids: ${Object.keys(r.ids.atividades).length} atividades e ${Object.keys(r.ids.ligacoes).length} ligações com o número do servidor`);
       for (const a of r.avisos) saida(`aviso ${a.codigo}: ${a.mensagem}`);
       return 0;

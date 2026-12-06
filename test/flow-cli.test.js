@@ -34,6 +34,8 @@ test('uso errado → 2', async () => {
     ['importar', 'a.ecm30.xml', '1.8.2', 'sobra', '--projeto', '/tmp/x'],
     ['importar', 'a.ecm30.xml', '--projeto'],
     ['importar', 'a.ecm30.xml', '--projeto', '/tmp/x', '--desconhecida'],
+    ['importar', 'a.ecm30.xml', '--projeto', '/tmp/x', '--oficial', '--fluiggers'],
+    ['importar', 'a.ecm30.xml', '--projeto', '/tmp/x', '--importador', 'java'],
     ['outro'],
   ]) {
     const c = captura();
@@ -145,8 +147,13 @@ test('importar: ECM30 ilegível → 1; sem importador no cache → 1 com a dica 
     const xml = join(raiz, 'p.ecm30.xml');
     writeFileSync(xml, '<list>\n  <ProcessDefinition>\n    <processDefinitionPK>\n      <processId>proc_x</processId>\n    </processDefinitionPK>\n  </ProcessDefinition>\n</list>\n');
     const d = captura();
-    assert.equal(await executarCli(['importar', xml, '--projeto', raiz, '--cache', cache], d.opcoes), 1);
+    assert.equal(await executarCli(['importar', xml, '--projeto', raiz, '--cache', cache, '--oficial'], d.opcoes), 1);
     assert.ok(d.err.some((l) => l.startsWith('erro E_IMPORTADOR_AUSENTE:') && l.includes('instalar-conversor')));
+    assert.ok(!existsSync(join(raiz, 'workflow')));
+    // no comparar (padrão), sem Studio vale o veredito do TS: o ECM30 sem atividades não tem o que importar
+    const e = captura();
+    assert.equal(await executarCli(['importar', xml, '--projeto', raiz, '--cache', cache], e.opcoes), 1);
+    assert.ok(e.err.some((l) => /^erro E_(IMPORTADOR_VAZIO|ECM30_INVALIDO):/.test(l)), e.err.join('\n'));
     assert.ok(!existsSync(join(raiz, 'workflow')));
   } finally {
     rmSync(raiz, { recursive: true, force: true });

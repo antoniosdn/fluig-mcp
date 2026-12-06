@@ -35,7 +35,7 @@ for (const [nome, versaoAlvo] of CASOS) {
   const pular = await motivoPular(versaoAlvo);
   test(`importar ${nome} (${versaoAlvo}): ids e ECM30 regenerado com os números do servidor`, { skip: pular }, async () => {
     const xml = fixture(nome);
-    const r = await importarEcm30(xml, { versaoAlvo });
+    const r = await importarEcm30(xml, { versaoAlvo, importador: 'oficial' });
     const esperado = numerosDoXml(xml);
     assert.deepEqual(Object.keys(r.ids.atividades).map(Number), esperado.estados);
     assert.deepEqual(Object.keys(r.ids.ligacoes).map(Number), esperado.ligacoes);
@@ -46,5 +46,17 @@ for (const [nome, versaoAlvo] of CASOS) {
     for (const [n, id] of Object.entries(r.ids.ligacoes)) assert.ok(id === null || id.endsWith(n), `${id} termina em ${n}`);
     assert.equal(r.conversor.tipo, 'oficial');
     assert.deepEqual(numerosDoXml(r.ecm30.conteudo), esperado, 'o conversor oficial devolve os mesmos números');
+  });
+}
+
+// modo comparar com o Studio de verdade: o TS (fork da Fluiggers) sai igual ao Studio nas fixtures públicas
+for (const [nome, versaoAlvo] of CASOS) {
+  const pular = await motivoPular(versaoAlvo);
+  test(`comparar ${nome} (${versaoAlvo}): importador TS igual ao do Studio`, { skip: pular }, async () => {
+    const r = await importarEcm30(fixture(nome), { versaoAlvo, importador: 'comparar', registro: false });
+    assert.equal(r.gravado, 'studio');
+    assert.deepEqual(r.comparacao.diferencas, []);
+    assert.equal(r.comparacao.igual, true);
+    assert.ok(!r.avisos.some((a) => a.codigo === 'W_IMPORTADOR_DIVERGE'));
   });
 }
