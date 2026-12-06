@@ -5,6 +5,8 @@ versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.5.0-fork.1] — 2026-12-06
+
 ### Removido
 
 - Java e Fluig Studio saem por completo do mcp-fluig. Nada do gerador nem do importador de processo precisa

@@ -1,6 +1,6 @@
 {
   "name": "fluig-mcp",
-  "version": "1.4.1-fork.1",
+  "version": "1.5.0-fork.1",
   "description": "Servidor MCP para o TOTVS Fluig — datasets, formulários, GED, eventos e processos BPM pela API, em homologação e produção, sem o Fluig Studio.",
   "type": "module",
   "license": "MIT",
