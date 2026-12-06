@@ -32,6 +32,8 @@ const ORIGEM = {
 };
 // Raízes do recorte, achadas pelo que o módulo exporta (o número do módulo muda a cada build).
 const RAIZES = { generateEcm30: /\.generateEcm30=/, readEcm30Events: /\.readEcm30Events=/ };
+// svg.cjs: o desenho do .processimage.svg. Depois da 3.0.1 aceita espaço e acento no código do processo (b425a5c).
+const RAIZES_SVG = { renderProcessImageSvg: /exports=\{renderProcessImageSvg:function/ };
 const EXTERNOS_PERMITIDOS = new Set(['node:path', 'node:fs']);
 const CABECALHO =
   `/*! Recorte de fluig-vscode-extension (fork antoniosdn, tag ${TAG}, commit ${COMMIT}), dist/extension.js. MIT, Copyright (c) 2020 Bruno Gasparetto (ver LICENSE.txt). Gerado por scripts/vendor-fluiggers-fork.mjs; não editar. */\n`;
@@ -92,47 +94,52 @@ achados.forEach((a, i) => {
   porId.set(a.id, { ...a, texto: fim === null ? null : fonte.slice(a.ini, fim) });
 });
 
-const raizes = {};
-for (const [nome, re] of Object.entries(RAIZES)) {
-  // A raiz é o módulo que exporta a função (`t.<nome>=`); quem só a usa não casa.
-  const candidatos = [...porId.values()].filter((a) => a.texto && re.test(a.texto) && !a.texto.includes('require("vscode")'));
-  if (candidatos.length !== 1) falhar(`raiz ${nome}: ${candidatos.length} módulos candidatos (${candidatos.map((a) => a.id).join(', ')})`);
-  raizes[nome] = candidatos[0].id;
-}
-
-const fechamento = new Set();
-const fila = Object.values(raizes);
-while (fila.length) {
-  const id = fila.pop();
-  if (fechamento.has(id)) continue;
-  const mod = porId.get(id);
-  if (!mod) falhar(`módulo ${id} não encontrado`);
-  if (mod.texto === null) falhar(`módulo ${id} sem fim determinável (último do bundle)`);
-  fechamento.add(id);
-  if (!mod.p3) continue;
-  const re = new RegExp(`(?<![\\w$.])${mod.p3.replace(/\$/g, '\\$')}\\((\\d+)\\)`, 'g');
-  let r;
-  while ((r = re.exec(mod.texto))) fila.push(r[1]);
-}
-const ids = [...fechamento].sort((a, b) => Number(a) - Number(b));
-for (const id of ids) {
-  const t = porId.get(id).texto;
-  if (!t.endsWith('}')) falhar(`módulo ${id} não termina em }`);
-  if (t.includes('require("vscode")')) falhar(`módulo ${id} usa vscode`);
-  for (const r of t.matchAll(/require\("([^"]*)"\)/g)) {
-    if (!EXTERNOS_PERMITIDOS.has(r[1])) falhar(`módulo ${id} faz require("${r[1]}"), fora de ${[...EXTERNOS_PERMITIDOS].join(', ')}`);
+// Recorte por fechamento de `require` interno a partir das raízes (módulo que exporta `t.<nome>=`).
+function recortar(raizesRe, arquivo) {
+  const raizes = {};
+  for (const [nome, re] of Object.entries(raizesRe)) {
+    // A raiz é o módulo que exporta a função (`t.<nome>=`); quem só a usa não casa.
+    const candidatos = [...porId.values()].filter((a) => a.texto && re.test(a.texto) && !a.texto.includes('require("vscode")'));
+    if (candidatos.length !== 1) falhar(`raiz ${nome}: ${candidatos.length} módulos candidatos (${candidatos.map((a) => a.id).join(', ')})`);
+    raizes[nome] = candidatos[0].id;
   }
+  const fechamento = new Set();
+  const fila = Object.values(raizes);
+  while (fila.length) {
+    const id = fila.pop();
+    if (fechamento.has(id)) continue;
+    const mod = porId.get(id);
+    if (!mod) falhar(`módulo ${id} não encontrado`);
+    if (mod.texto === null) falhar(`módulo ${id} sem fim determinável (último do bundle)`);
+    fechamento.add(id);
+    if (!mod.p3) continue;
+    const re = new RegExp(`(?<![\\w$.])${mod.p3.replace(/\$/g, '\\$')}\\((\\d+)\\)`, 'g');
+    let r;
+    while ((r = re.exec(mod.texto))) fila.push(r[1]);
+  }
+  const ids = [...fechamento].sort((a, b) => Number(a) - Number(b));
+  for (const id of ids) {
+    const t = porId.get(id).texto;
+    if (!t.endsWith('}')) falhar(`módulo ${id} não termina em }`);
+    if (t.includes('require("vscode")')) falhar(`módulo ${id} usa vscode`);
+    for (const r of t.matchAll(/require\("([^"]*)"\)/g)) {
+      if (!EXTERNOS_PERMITIDOS.has(r[1])) falhar(`módulo ${id} faz require("${r[1]}"), fora de ${[...EXTERNOS_PERMITIDOS].join(', ')}`);
+    }
+  }
+  const texto =
+    `${CABECALHO}module.exports={raizes:${JSON.stringify(raizes)},modulos:{\n` +
+    ids.map((id) => porId.get(id).texto).join(',\n') +
+    '\n}};\n';
+  try {
+    new vm.Script(texto);
+  } catch (e) {
+    falhar(`${arquivo} não compila: ${e.message}`);
+  }
+  return { raizes, ids, texto };
 }
 
-const ecm30Cjs =
-  `${CABECALHO}module.exports={raizes:${JSON.stringify(raizes)},modulos:{\n` +
-  ids.map((id) => porId.get(id).texto).join(',\n') +
-  '\n}};\n';
-try {
-  new vm.Script(ecm30Cjs);
-} catch (e) {
-  falhar(`ecm30.cjs não compila: ${e.message}`);
-}
+const { raizes, ids, texto: ecm30Cjs } = recortar(RAIZES, 'ecm30.cjs');
+const svg = recortar(RAIZES_SVG, 'svg.cjs');
 
 const procedencia = `# Procedência do vendor \`fluiggers-fork\`
 
@@ -142,7 +149,7 @@ prazo entre os mesmos elementos) na \`feat/importador-ecm30\` (importador ECM30 
 do PR https://github.com/fluiggers/fluig-vscode-extension/pull/103. Licença MIT, © 2020 Bruno Gasparetto (ver
 \`LICENSE.txt\`).
 
-Todas as peças saem desse único commit. Usado para o ECM30 sem Java nem Fluig Studio e para a CLI \`fluig-bpmn\`
+Todas as peças saem desse único commit. Usado para o ECM30 sem Java nem Fluig Studio, para o SVG do diagrama e para a CLI \`fluig-bpmn\`
 (edição e importação). Quando as correções saírem numa versão oficial da extensão, troque este vendor pelo dela.
 
 ## Build reprodutível
@@ -171,6 +178,14 @@ Raízes: \`${raizes.generateEcm30}\` (\`generateEcm30\`) e \`${raizes.readEcm30E
 Fechamento por \`require\` interno: ${ids.length} módulos (\`${ids.join(' ')}\`); externos só \`node:path\` e \`node:fs\`.
 Nenhum usa \`vscode\`. Cada módulo é o texto exato do bundle.
 
+## Recorte \`svg.cjs\`
+
+Raiz: \`${svg.raizes.renderProcessImageSvg}\` (\`renderProcessImageSvg\`), o desenho do \`.processimage.svg\` usado pelo \`regenerar\` e pela
+importação. Fechamento por \`require\` interno: ${svg.ids.length} módulos (\`${svg.ids.join(' ')}\`); externos só \`node:path\` e \`node:fs\`.
+Nenhum usa \`vscode\`. Cada módulo é o texto exato do bundle. Substitui o renderizador do vendor 3.0.1, que recusava
+código de processo com espaço ou acento em processo com atividade de serviço, negócio ou script (o nome do script
+é \`<código>.<atividade>.js\`); a extensão aceita esse código desde o \`b425a5c\`.
+
 ## \`fluig-bpmn.cjs\`
 
 Cópia byte a byte de \`dist/fluig-bpmn.js\`, com extensão .cjs (este pacote é ESM). Externos: só módulos \`node:\` do
@@ -187,6 +202,7 @@ toda operação que cria elemento ou fluxo falha com "O catálogo visual interno
 const saida = {
   'LICENSE.txt': bytes.LICENSE,
   'ecm30.cjs': Buffer.from(ecm30Cjs, 'utf8'),
+  'svg.cjs': Buffer.from(svg.texto, 'utf8'),
   'fluig-bpmn.cjs': bytes['dist/fluig-bpmn.js'],
   'runtime/bpmn/creation-template.process.gz.b64': bytes['runtime/bpmn/creation-template.process.gz.b64'],
   'PROCEDENCIA.md': Buffer.from(procedencia, 'utf8'),
@@ -215,5 +231,5 @@ if (conferir) {
     writeFileSync(join(DESTINO, nome), conteudo);
   }
   const hashes = Object.fromEntries(Object.entries(saida).filter(([n]) => n !== 'PROCEDENCIA.md').map(([n, c]) => [n, sha(c)]));
-  console.log(JSON.stringify({ tag: TAG, commit: COMMIT, origem: Object.fromEntries(Object.keys(ORIGEM).filter((r) => r !== 'LICENSE').map((r) => [r, sha(bytes[r])])), raizes, modulos: ids, hashes }, null, 2));
+  console.log(JSON.stringify({ tag: TAG, commit: COMMIT, origem: Object.fromEntries(Object.keys(ORIGEM).filter((r) => r !== 'LICENSE').map((r) => [r, sha(bytes[r])])), raizes, modulos: ids, svg: { raizes: svg.raizes, modulos: svg.ids }, hashes }, null, 2));
 }

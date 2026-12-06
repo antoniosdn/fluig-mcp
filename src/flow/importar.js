@@ -654,8 +654,9 @@ export async function importarEcm30(xml, opcoes = {}) {
         java,
         executar,
         agora: () => carimbo,
-        // o SVG não é portão: falha do renderizador (processId com acento) vira W_SVG_FALHOU e a importação segue
+        // o SVG não é portão: falha do renderizador vira W_SVG_FALHOU e a importação segue
         svgOpcional: true,
+        _renderizarSvg: opcoes._renderizarSvg,
         _tabela: opcoes._tabela,
         _dirPonte: opcoes._dirPonte,
       });

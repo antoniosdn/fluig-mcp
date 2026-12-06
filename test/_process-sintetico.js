@@ -10,8 +10,15 @@ import { carregarFluiggers } from '../src/flow/fluiggers.js';
  * `servico` (só com gateway: false) acrescenta humana → serviço automatizado (com captura de erro) → fim e uma
  * segunda humana (tratamento): 'tratado' = captura → tratamento; 'sem_saida' = captura sem fluxo;
  * 'duas_saidas' = captura → tratamento e → fim; 'com_entrada' = tratamento → captura além da saída.
+ * `codigo` troca o código do processo depois de montado: o editor do vendor 3.0.1 só cria com [A-Za-z0-9_.-], mas o
+ * Fluig (e o Studio) aceitam espaço e acento, como em "reembolso - Solicitação de Reembolso".
  */
-export function montarProcessoSintetico({ id = 'sintetico', nome = 'Aprovar', atribuicao, gateway = true, servico } = {}) {
+export function montarProcessoSintetico({ id = 'sintetico', nome = 'Aprovar', atribuicao, gateway = true, servico, codigo } = {}) {
+  if (codigo !== undefined) {
+    const r = montarProcessoSintetico({ id: 'ZZCODIGOZZ', nome, atribuicao, gateway, servico });
+    const xml = codigo.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+    return { texto: r.texto.replace(/(<pi:Diagram [^>]*?name=|<bpmn2:BpmnProcess id=)"ZZCODIGOZZ"/g, `$1"${xml}"`), ids: r.ids };
+  }
   const F = carregarFluiggers();
   const E = F.editor;
   const tpl = F.templateCriacao;

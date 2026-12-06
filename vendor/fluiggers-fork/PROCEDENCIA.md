@@ -6,7 +6,7 @@ prazo entre os mesmos elementos) na `feat/importador-ecm30` (importador ECM30 �
 do PR https://github.com/fluiggers/fluig-vscode-extension/pull/103. Licença MIT, © 2020 Bruno Gasparetto (ver
 `LICENSE.txt`).
 
-Todas as peças saem desse único commit. Usado para o ECM30 sem Java nem Fluig Studio e para a CLI `fluig-bpmn`
+Todas as peças saem desse único commit. Usado para o ECM30 sem Java nem Fluig Studio, para o SVG do diagrama e para a CLI `fluig-bpmn`
 (edição e importação). Quando as correções saírem numa versão oficial da extensão, troque este vendor pelo dela.
 
 ## Build reprodutível
@@ -34,6 +34,14 @@ Sem `--conferir`, regrava o vendor. Com `--sem-build`, usa o build que já está
 Raízes: `13538` (`generateEcm30`) e `67836` (`readEcm30Events`).
 Fechamento por `require` interno: 8 módulos (`13538 45010 46377 50396 67836 69129 73024 76760`); externos só `node:path` e `node:fs`.
 Nenhum usa `vscode`. Cada módulo é o texto exato do bundle.
+
+## Recorte `svg.cjs`
+
+Raiz: `15201` (`renderProcessImageSvg`), o desenho do `.processimage.svg` usado pelo `regenerar` e pela
+importação. Fechamento por `require` interno: 28 módulos (`496 15201 21427 23776 33180 33496 40452 41558 42278 46013 46377 47337 51077 53531 54683 57862 60314 60919 67353 69129 71939 73083 75092 76760 85565 87688 93356 96396`); externos só `node:path` e `node:fs`.
+Nenhum usa `vscode`. Cada módulo é o texto exato do bundle. Substitui o renderizador do vendor 3.0.1, que recusava
+código de processo com espaço ou acento em processo com atividade de serviço, negócio ou script (o nome do script
+é `<código>.<atividade>.js`); a extensão aceita esse código desde o `b425a5c`.
 
 ## `fluig-bpmn.cjs`
 

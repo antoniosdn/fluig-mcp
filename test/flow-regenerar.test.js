@@ -322,3 +322,42 @@ test('oficial: ponte adulterada → E_PONTE antes de chamar o Java', async () =>
     for (const d of [p.raiz, cache, ponte]) rmSync(d, { recursive: true, force: true });
   }
 });
+
+test('código com espaço e acento e atividade de serviço: ECM30 e SVG gerados (renderizador do fork), .process intacto', async () => {
+  const raiz = tmp();
+  try {
+    const codigo = 'Solicitação de Teste - Área';
+    const dirD = join(raiz, 'workflow', 'diagrams');
+    mkdirSync(dirD, { recursive: true });
+    const caminho = join(dirD, `${codigo}.process`);
+    const proc = montarProcessoSintetico({ codigo, gateway: false, servico: 'tratado' }).texto;
+    writeFileSync(caminho, proc);
+    // sem svgOpcional: antes, o renderizador 3.0.1 recusava aqui com E_SVG_INVALIDO
+    const r = await regenerar(caminho, { versao: '2.0' });
+    assert.equal(r.conversor.tipo, 'fluiggers');
+    assert.ok(!r.avisos.some((a) => a.codigo === 'W_SVG_FALHOU'));
+    assert.match(r.ecm30.conteudo, new RegExp(`<processId>${codigo}</processId>`));
+    const svg = readFileSync(join(raiz, 'workflow', '.resources', `${codigo}.processimage.svg`), 'utf8');
+    assert.match(svg, /^(<\?xml[^>]*\?>\s*)?<svg/);
+    assert.ok(svg.includes('Integrar'), 'a atividade de serviço está no desenho');
+    assert.equal(readFileSync(caminho, 'utf8'), proc);
+  } finally {
+    rmSync(raiz, { recursive: true, force: true });
+  }
+});
+
+test('SVG: falha do renderizador recusa com E_SVG_INVALIDO sem svgOpcional e vira W_SVG_FALHOU com ela', async () => {
+  const p = projeto();
+  const falhar = () => {
+    throw new Error('renderizador indisponível');
+  };
+  try {
+    await rejeita(regenerar(p.caminho, { versao: '2.0', _renderizarSvg: falhar }), 'E_SVG_INVALIDO', /renderizador indisponível/);
+    await rejeita(regenerar(p.caminho, { versao: '2.0', _renderizarSvg: () => 'não é svg' }), 'E_SVG_INVALIDO', /não devolveu um SVG válido/);
+    const r = await regenerar(p.caminho, { versao: '2.0', svgOpcional: true, _renderizarSvg: falhar });
+    assert.equal(r.svg, null);
+    assert.ok(r.avisos.some((a) => a.codigo === 'W_SVG_FALHOU'));
+  } finally {
+    rmSync(p.raiz, { recursive: true, force: true });
+  }
+});
