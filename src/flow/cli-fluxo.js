@@ -191,7 +191,7 @@ export async function executarCli(argv, { saida = console.log, erro = console.er
       if (r.comparacao) {
         const c = r.comparacao;
         const tempo = `TS ${c.tempoMs.fluiggers} ms, Studio ${c.tempoMs.studio} ms`;
-        if (c.igual === null) saida(`comparação: sem gabarito do Studio (${tempo})`);
+        if (c.igual === null) saida(`comparação: ${c.studioFalhou ? 'o Studio falhou, sem julgar o ECM30' : 'sem gabarito do Studio'} (${tempo})`);
         else saida(`comparação: ${c.igual ? 'igual' : `diverge em ${c.diferencas.length} ponto(s)`}${c.bytesIguais ? ', .process idêntico byte a byte' : ''} (${tempo})`);
         for (const d of c.diferencas.slice(0, 10)) saida(`  ${d.categoria}: ${d.detalhe}`);
         if (c.pasta) saida(`  os dois .process: ${c.pasta}`);

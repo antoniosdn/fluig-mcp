@@ -157,10 +157,13 @@ test('falhas: ponte quebra, saída sem JSON, sem .process, ids perdidos, Java ar
   try {
     const { texto, xml } = await par();
     const o = (j, extra) => opcoesBase(c, j.executar, { projeto, ...extra });
-    await rejeita(importarEcm30(xml, o(javaFalso({ processo: texto, falhar: true }))), 'E_IMPORTADOR_FALHOU', /NoClassDefFoundError/);
-    await rejeita(importarEcm30(xml, o(javaFalso({ processo: texto, stdout: 'só eco\n' }))), 'E_IMPORTADOR_FALHOU', /resultado esperado/);
+    // queda do Studio (classe, timeout, saída sem resultado) ≠ recusa do ECM30 pelo importador
+    await rejeita(importarEcm30(xml, o(javaFalso({ processo: texto, falhar: true }))), 'E_IMPORTADOR_STUDIO_FALHOU', /NoClassDefFoundError/);
+    await rejeita(importarEcm30(xml, o(javaFalso({ processo: texto, falhar: 'timeout' }))), 'E_IMPORTADOR_STUDIO_FALHOU', /interrompido por SIGTERM; o limite é 120 s/);
+    await rejeita(importarEcm30(xml, o(javaFalso({ processo: texto, falhar: 'recusa' }))), 'E_IMPORTADOR_FALHOU', /recusou o ECM30.*\n.*NullPointerException/);
+    await rejeita(importarEcm30(xml, o(javaFalso({ processo: texto, stdout: 'só eco\n' }))), 'E_IMPORTADOR_STUDIO_FALHOU', /resultado esperado/);
     await rejeita(importarEcm30(xml, o(javaFalso({ processo: texto, stdout: '{"ok":false,"codigo":"vazio","motivo":"processo sem atividades"}\n' }))), 'E_IMPORTADOR_VAZIO', /proc_x/);
-    await rejeita(importarEcm30(xml, o(javaFalso({ processo: null }))), 'E_IMPORTADOR_FALHOU', /sem gravar o \.process/);
+    await rejeita(importarEcm30(xml, o(javaFalso({ processo: null }))), 'E_IMPORTADOR_STUDIO_FALHOU', /sem gravar o \.process/);
     const renumerado = montarProcessoSintetico({ id: 'proc_x', gateway: false }).texto;
     await rejeita(importarEcm30(xml, o(javaFalso({ processo: renumerado }))), 'E_IMPORTADOR_IDS');
     await rejeita(importarEcm30(xml, o(javaFalso({ processo: texto, arquitetura: 'aarch64' }))), 'E_JAVA_ARQUITETURA');

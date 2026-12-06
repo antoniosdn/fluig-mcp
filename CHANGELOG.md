@@ -21,8 +21,10 @@ versionamento [SemVer](https://semver.org/lang/pt-BR/).
   - avisa `W_IMPORTADOR_DIVERGE`;
   - guarda os dois `.process` em `workflow/.resources/.comparacao/`, fora do git.
 
-  Sem Studio ou Java x64, grava o do TS com `W_IMPORTADOR_SEM_GABARITO`. Cada comparação vai para
-  `~/.fluig-mcp/importador-comparacoes.jsonl`, sem nome de processo.
+  Sem Studio ou Java x64, grava o do TS com `W_IMPORTADOR_SEM_GABARITO`. Studio que cai sem julgar o ECM30
+  (timeout, JVM, classe, saída sem resultado) é `E_IMPORTADOR_STUDIO_FALHOU`: o `comparar` grava o TS com
+  `W_IMPORTADOR_STUDIO_FALHOU`, sem contar divergência; a recusa por conteúdo continua `E_IMPORTADOR_FALHOU`.
+  Cada comparação vai para `~/.fluig-mcp/importador-comparacoes.jsonl`, sem nome de processo.
 - `E_IMPORTADOR_NOME_INVALIDO`: evento do ECM30 cujo id não serve como nome de arquivo (`/`, `\`, `..`,
   controle) recusa a importação antes de qualquer importador, nos três modos. `E_IMPORTADOR_IDA_E_VOLTA` e
   `E_IMPORTADOR_MODO` são novos.
@@ -32,7 +34,10 @@ versionamento [SemVer](https://semver.org/lang/pt-BR/).
 - Importar processo com acento no processId falhava no SVG: o renderizador do vendor 3.0.1 recusa esse
   processId. Na importação, o SVG deixa de ser portão (`regenerar` com `svgOpcional`). A falha vira o aviso
   `W_SVG_FALHOU`, e o `.process`, os scripts e o ECM30 são gravados. `regenerar` e `fluig_flow_deploy`
-  continuam recusando esse processo.
+  continuam recusando esse processo. O SVG anterior do projeto, que não corresponde ao `.process` novo, vai
+  para `.backups` (`W_SVG_ANTERIOR_REMOVIDO`); no processo sem evento final importado pelo TS, o ECM30 e o SVG
+  anteriores também (`W_RECURSOS_ANTERIORES_REMOVIDOS`, ou `W_RECURSOS_ANTERIORES_MANTIDOS` se o `.process`
+  não mudou).
 - README: a frase "a importação pela extensão Fluiggers renumera" estava errada. A extensão publicada não tem
   importador; quem renumerava era o caminho antigo do próprio mcp-fluig (ECM30 → spec v1 → `.process`).
 
@@ -77,7 +82,8 @@ Versão do fork antoniosdn/fluig-mcp, sobre a 1.3.0 do original.
   `PROCEDENCIA.md` com commit e hashes; `--conferir` só confere.
 - `fluig_flow_import` e `fluig-mcp importar`: importam um processo do servidor como o "importar processo"
   do Fluig Studio, pela ponte Java `src/flow/ponte-importador/` e o importador do próprio Studio. O
-  `.process` sai com os ids iguais aos números do servidor (a importação pela Fluiggers renumerava), com
+  `.process` sai com os ids iguais aos números do servidor (o caminho antigo do mcp-fluig, ECM30 → spec v1 →
+  `.process`, renumerava), com
   raias, scripts de evento e literais. Antes de gravar, é conferido pela Fluiggers e o ECM30 que o
   conversor oficial gera dele precisa ter os mesmos números de atividades e ligações do servidor.
   Exige Java 8+ x64 (no Mac com chip Apple, sob Rosetta); macOS e Windows.

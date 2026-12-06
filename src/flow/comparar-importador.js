@@ -212,6 +212,9 @@ export function raiasNaOrdemDe(studio, ts) {
   return linhas.join('\n');
 }
 
+// formId ausente (undefined, null ou vazio) conta como um só valor; o resto compara como número
+const formIdNormal = (v) => (v === undefined || v === null || String(v).trim() === '' ? null : Number(v));
+
 /**
  * Junta os itens: { igual, bytesIguais, diferencas: [{categoria, detalhe}] }. `ecm30` = { studio, ts } com os ECM30
  * regenerados pelo gerador TS (ou { erro }).
@@ -223,7 +226,7 @@ export function compararImportacoes({ studio, ts, ecm30 }) {
   for (const d of p.desenho) diferencas.push({ categoria: 'desenho', detalhe: d });
   for (const d of compararArquivos(studio.scripts, ts.scripts, 'script')) diferencas.push({ categoria: 'scripts', detalhe: d });
   for (const d of compararArquivos(studio.literais, ts.literais, 'literal')) diferencas.push({ categoria: 'literais', detalhe: d });
-  if (Number(studio.formId) !== Number(ts.formId)) diferencas.push({ categoria: 'formId', detalhe: `formId ${studio.formId} no Studio, ${ts.formId} no TS` });
+  if (formIdNormal(studio.formId) !== formIdNormal(ts.formId)) diferencas.push({ categoria: 'formId', detalhe: `formId ${studio.formId} no Studio, ${ts.formId} no TS` });
   if (ecm30) {
     if (ecm30.erro) diferencas.push({ categoria: 'ecm30', detalhe: ecm30.erro });
     else if (ecm30.studio !== ecm30.ts) diferencas.push({ categoria: 'ecm30', detalhe: 'o gerador TS regenera ECM30 diferentes a partir dos dois .process' });

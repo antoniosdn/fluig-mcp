@@ -26,7 +26,7 @@ import { VERSOES_ALVO } from './spec.js';
 import { carregarFluiggers } from './fluiggers.js';
 import { CONVERSORES, IMPORTADORES, conferirConversor, conferirImportador, dirCache, importadorParaVersao } from './conversor.js';
 import { OPCOES_EXECUCAO, argumentosImportador, conferirJavaImportador, executarPadrao, resolverJavaImportador } from './java.js';
-import { gravarAtomico, gravarRecursos, regenerar } from './regenerar.js';
+import { gravarAtomico, gravarRecursos, moverParaBackup, regenerar } from './regenerar.js';
 import { caminhoCliImportador, carregarGeradorEcm30, VERSAO_GERADOR } from './fluiggers-fork.js';
 import { categoriasDe, compararImportacoes, raiasNaOrdemDe } from './comparar-importador.js';
 
@@ -220,7 +220,19 @@ function lerResultadoPonte(stdout, processId) {
   if (r && r.ok === false && r.codigo === 'vazio') {
     throw new ErroFluxo('E_IMPORTADOR_VAZIO', `O processo ${processId} não tem nenhuma atividade no servidor; não há o que importar.`);
   }
-  throw new ErroFluxo('E_IMPORTADOR_FALHOU', `A ponte do importador não devolveu o resultado esperado. Saída: ${String(stdout || '').slice(-500)}`);
+  throw new ErroFluxo('E_IMPORTADOR_STUDIO_FALHOU', `A ponte do importador não devolveu o resultado esperado. Saída: ${String(stdout || '').slice(-500)}`);
+}
+
+// Recusa do Studio: o importador lançou uma exceção ao ler o ECM30 (o conteúdo não serve para ele) →
+// E_IMPORTADOR_FALHOU. Qualquer outra coisa é falha do Studio, não do conteúdo → E_IMPORTADOR_STUDIO_FALHOU:
+// timeout ou processo morto, saída sem código numérico (spawn, maxBuffer), erro da JVM ou de classe (…Error,
+// ClassNotFoundException), saída sem exceção no main.
+const RE_EXCECAO_MAIN = /Exception in thread "main" ([\w.$]+)/;
+const RE_EXCECAO_AMBIENTE = /(Error|ClassNotFoundException)$/;
+export function studioRecusou(e) {
+  if (!e || e.killed || e.signal || typeof e.code !== 'number') return false;
+  const m = RE_EXCECAO_MAIN.exec(String(e.stderr || ''));
+  return Boolean(m) && !RE_EXCECAO_AMBIENTE.test(m[1]);
 }
 
 const carimboDe = (d) => d.toISOString().replace(/[:.]/g, '-');
@@ -341,12 +353,14 @@ async function produzirStudio(xml, { dir, processId, versaoAlvo, base, servidor,
     r = await executar(caminhoJava, args, { ...OPCOES_EXECUCAO, cwd: dir });
   } catch (e) {
     const stderr = String((e && e.stderr) || '');
-    throw new ErroFluxo('E_IMPORTADOR_FALHOU', `O importador do Studio falhou: ${e && e.message}\n${stderr.slice(-2000)}`.trimEnd());
+    if (studioRecusou(e)) throw new ErroFluxo('E_IMPORTADOR_FALHOU', `O importador do Studio recusou o ECM30: ${e.message}\n${stderr.slice(-2000)}`.trimEnd());
+    const como = e && (e.killed || e.signal) ? ` (interrompido${e.signal ? ` por ${e.signal}` : ''}; o limite é ${OPCOES_EXECUCAO.timeout / 1000} s)` : '';
+    throw new ErroFluxo('E_IMPORTADOR_STUDIO_FALHOU', `O importador do Studio falhou${como}: ${e && e.message}\n${stderr.slice(-2000)}`.trimEnd());
   }
   const resultado = lerResultadoPonte(r && r.stdout, processId);
   const dirWf = join(pasta, 'workflow');
   const processBuf = await lerSeExiste(join(dirWf, 'diagrams', `${processId}.process`));
-  if (!processBuf) throw new ErroFluxo('E_IMPORTADOR_FALHOU', 'O importador terminou sem gravar o .process.');
+  if (!processBuf) throw new ErroFluxo('E_IMPORTADOR_STUDIO_FALHOU', 'O importador terminou sem gravar o .process.');
   if (resultado.desconhecidos && resultado.desconhecidos.length) {
     avisos.push({
       codigo: 'W_IMPORTADOR_ITENS_DESCONHECIDOS',
@@ -469,11 +483,13 @@ async function compararImportadores(xml, ctx) {
   try {
     st = await produzirStudio(xml, { ...ctx, dir: join(tmp, 'studio') });
   } catch (e) {
-    if (!(e instanceof ErroFluxo)) throw e;
-    erroSt = e;
+    // no comparar, nenhuma falha do Studio derruba a importação pelo TS
+    erroSt = e instanceof ErroFluxo ? e : new ErroFluxo('E_IMPORTADOR_STUDIO_FALHOU', `O importador do Studio falhou: ${(e && e.message) || e}`);
   }
   const tempoMs = { fluiggers: t1 - t0, studio: Date.now() - t1 };
-  const semGabarito = erroSt && ehFaltaDeGabarito(erroSt.codigo);
+  const semGabarito = Boolean(erroSt) && ehFaltaDeGabarito(erroSt.codigo);
+  // o Studio caiu (timeout, JVM, ambiente): não há gabarito nesta rodada, e não conta como divergência
+  const studioFalhou = Boolean(erroSt) && erroSt.codigo === 'E_IMPORTADOR_STUDIO_FALHOU';
   const linha = {
     data: agora().toISOString(),
     versaoAlvo,
@@ -486,10 +502,12 @@ async function compararImportadores(xml, ctx) {
   };
 
   if (!ts && !st) {
-    linha.igual = semGabarito ? null : erroTs.codigo === erroSt.codigo;
-    if (!semGabarito && !linha.igual) linha.categorias = ['erro'];
+    // sem gabarito ou com o Studio fora do ar, vale o erro do TS; os dois recusando, o do Studio (o padrão)
+    const semComparar = semGabarito || studioFalhou;
+    linha.igual = semComparar ? null : erroTs.codigo === erroSt.codigo;
+    if (!semComparar && !linha.igual) linha.categorias = ['erro'];
     await registrarComparacao(base, ctx.opcoes.registro, linha);
-    throw semGabarito ? erroTs : erroSt;
+    throw semComparar ? erroTs : erroSt;
   }
 
   let comparacao;
@@ -511,6 +529,12 @@ async function compararImportadores(xml, ctx) {
       avisos.push({
         codigo: 'W_IMPORTADOR_SEM_GABARITO',
         mensagem: `Sem o importador do Studio para comparar (${erroSt.codigo}). Gravado o resultado do importador TS, que passou nos portões dele.`,
+      });
+    } else if (studioFalhou) {
+      comparacao = { igual: null, bytesIguais: null, diferencas: [], studioFalhou: erroSt.message, tempoMs };
+      avisos.push({
+        codigo: 'W_IMPORTADOR_STUDIO_FALHOU',
+        mensagem: `O importador do Studio falhou sem julgar o ECM30 (${erroSt.message.split('\n')[0]}). Gravado o resultado do importador TS, que passou nos portões dele; não conta como divergência.`,
       });
     } else {
       comparacao = { igual: false, bytesIguais: false, diferencas: [{ categoria: 'erro', detalhe: `o Studio recusou (${erroSt.codigo}): ${erroSt.message}` }], tempoMs };
@@ -699,6 +723,32 @@ export async function importarEcm30(xml, opcoes = {}) {
     const literais = await copiarPasta({ origem: join(dirSaidaWf, 'literals'), destino: join(dirWf, 'literals'), rotulo: 'Literal', ...comuns });
 
     if (rg === null) {
+      // sem ECM30 nem SVG para este .process (TS, processo sem evento final): os do projeto, se houver, são de um
+      // .process anterior. Com o .process trocado, vão para .backups; igual ao gravado, ficam, com aviso.
+      const dirRecursos = join(dirWf, '.resources');
+      const anteriores = [`${processId}.ecm30.xml`, `${processId}.processimage.svg`];
+      if (proc.alterado) {
+        const movidos = [];
+        for (const nome of anteriores) {
+          const backup = await moverParaBackup(dirRecursos, join(dirRecursos, nome), nome, () => carimbo);
+          if (backup) movidos.push(`${nome} → ${backup}`);
+        }
+        if (movidos.length) {
+          avisos.push({
+            codigo: 'W_RECURSOS_ANTERIORES_REMOVIDOS',
+            mensagem: `Sem ECM30 nem SVG para o .process importado; os anteriores não correspondem a ele e foram para .backups: ${movidos.join('; ')}.`,
+          });
+        }
+      } else {
+        const existentes = [];
+        for (const nome of anteriores) if ((await lerSeExiste(join(dirRecursos, nome))) !== null) existentes.push(nome);
+        if (existentes.length) {
+          avisos.push({
+            codigo: 'W_RECURSOS_ANTERIORES_MANTIDOS',
+            mensagem: `O .process importado é igual ao do projeto e não foi regenerado: ${existentes.join(' e ')} ficaram como estavam, de uma geração anterior.`,
+          });
+        }
+      }
       return { ...comum, process: proc, scripts, literais, ecm30: null, svg: null, conversor: null, avisos };
     }
     // o conversor embute os scripts da pasta do projeto: se todos ficaram iguais aos do servidor, o ECM30 e o
@@ -706,8 +756,9 @@ export async function importarEcm30(xml, opcoes = {}) {
     let rgProjeto;
     try {
       if ([...scripts, ...literais].every((a) => a.acao !== 'mantido')) {
-        const g = await gravarRecursos(join(dirWf, '.resources'), processId, Buffer.from(rg.ecm30.conteudo, 'utf8'), rg.svg ? Buffer.from(rg.svg.conteudo, 'utf8') : null, { agora: () => carimbo });
-        rgProjeto = { ...g, conversor: rg.conversor, avisos: rg.avisos };
+        const avisosGravar = [];
+        const g = await gravarRecursos(join(dirWf, '.resources'), processId, Buffer.from(rg.ecm30.conteudo, 'utf8'), rg.svg ? Buffer.from(rg.svg.conteudo, 'utf8') : null, { agora: () => carimbo, avisos: avisosGravar });
+        rgProjeto = { ...g, conversor: rg.conversor, avisos: [...rg.avisos, ...avisosGravar] };
       } else {
         rgProjeto = await regen(caminhoProcess);
       }

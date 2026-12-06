@@ -29,7 +29,9 @@ Cópia byte a byte de `dist/fluig-bpmn.js`, com extensão .cjs (este pacote é E
 
 Cópia byte a byte de `dist/fluig-bpmn.js` do commit `24315e2` do mesmo fork, branch
 `feat/importador-ecm30` (sobre o `a866d44`). **Essa branch é local: não foi enviada ao GitHub.** Para
-reproduzir o build é preciso o clone local do fork com ela. Traz o comando `fluig-bpmn import` (ECM30 do servidor →
+reproduzir o build é preciso o clone local do fork com ela, na pasta `~/DESENV/fluig-vscode-extension-importador`:
+os ids de módulo do webpack dependem do caminho, e o mesmo commit compilado em outra pasta dá outro hash (mesmo
+tamanho, ±12 bytes). Traz o comando `fluig-bpmn import` (ECM30 do servidor →
 `.process`, scripts e literais com os números do servidor, como o importador do Studio, sem Java), usado só pelo
 `importarEcm30` (`src/flow/importar.js`). Fica à parte porque essa branch não tem o `f394d27`: a CLI de edição
 continua sendo `fluig-bpmn.cjs`. O gerador de ECM30 (`src/core/ecm30/generate.ts`) é o mesmo nos dois commits.

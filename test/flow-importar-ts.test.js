@@ -3,10 +3,11 @@
 // _importador-falso.js, que devolve o .process que o teste mandar.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { codigoDaCli, conferirNomesEventos, ehFaltaDeGabarito, importarEcm30, numerosDoXml } from '../src/flow/importar.js';
+import { codigoDaCli, conferirNomesEventos, ehFaltaDeGabarito, importarEcm30, numerosDoXml, studioRecusou } from '../src/flow/importar.js';
+import { gravarRecursos } from '../src/flow/regenerar.js';
 import { compararImportacoes, compararProcess, lerXmi, raiasNaOrdemDe } from '../src/flow/comparar-importador.js';
 import { executarPadrao } from '../src/flow/java.js';
 import { flowImport } from '../src/flow/ferramentas.js';
@@ -200,7 +201,7 @@ test('comparar com o Studio diferente: W_IMPORTADOR_DIVERGE, grava o do Studio e
     assert.ok(linha.categorias.includes('desenho'));
 
     // o Studio recusa por conteúdo e o TS importa: grava o TS, com divergência
-    const r2 = await importarEcm30(xml, { ...base, sobrescrever: true, executar: javaFalso({ processo: ts.texto, falhar: true }).executar });
+    const r2 = await importarEcm30(xml, { ...base, sobrescrever: true, executar: javaFalso({ processo: ts.texto, falhar: 'recusa' }).executar });
     assert.equal(r2.gravado, 'fluiggers');
     assert.equal(r2.comparacao.diferencas[0].categoria, 'erro');
     assert.match(r2.avisos.find((a) => a.codigo === 'W_IMPORTADOR_DIVERGE').mensagem, /o Studio recusou/);
@@ -293,4 +294,148 @@ test('processId com acento: o renderizador do vendor 3.0.1 recusa o SVG; a impor
   } finally {
     limpar(projeto);
   }
+});
+
+test('SVG que não pôde ser gerado: o anterior do projeto vai para .backups (W_SVG_ANTERIOR_REMOVIDO)', async () => {
+  const projeto = tmp();
+  try {
+    const xml = fixture('medicao_contrato').replaceAll('<processId>medicao_contrato</processId>', '<processId>medição_contrato</processId>');
+    const dirRec = join(projeto, 'workflow', '.resources');
+    const svgVelho = join(dirRec, 'medição_contrato.processimage.svg');
+    mkdirSync(dirRec, { recursive: true });
+    writeFileSync(svgVelho, '<svg>de outro .process</svg>');
+    const r = await importarEcm30(xml, { importador: 'fluiggers', projeto, executar: semJava, agora: () => new Date(0) });
+    assert.equal(r.svg, null);
+    assert.ok(!existsSync(svgVelho), 'o SVG antigo não fica ao lado do ECM30 novo');
+    const aviso = r.avisos.find((a) => a.codigo === 'W_SVG_ANTERIOR_REMOVIDO');
+    assert.ok(aviso, r.avisos.map((a) => a.codigo).join(','));
+    const backup = join(dirRec, '.backups', 'medição_contrato.processimage.svg.1970-01-01T00-00-00-000Z.bak');
+    assert.equal(readFileSync(backup, 'utf8'), '<svg>de outro .process</svg>');
+    assert.ok(aviso.mensagem.includes(backup));
+    // direto no gravarRecursos: sem SVG anterior, nenhum aviso; com gravar=false, nada é movido
+    const outro = tmp();
+    const avisos = [];
+    await gravarRecursos(outro, 'p', Buffer.from('<list/>'), null, { avisos });
+    assert.deepEqual(avisos, []);
+    writeFileSync(join(outro, 'p.processimage.svg'), '<svg/>');
+    await gravarRecursos(outro, 'p', Buffer.from('<list/>'), null, { gravar: false, avisos });
+    assert.ok(existsSync(join(outro, 'p.processimage.svg')));
+    assert.deepEqual(avisos, []);
+    limpar(outro);
+  } finally {
+    limpar(projeto);
+  }
+});
+
+test('TS sem evento final (roundTrip "aviso"): ECM30 e SVG anteriores vão para .backups se o .process mudou; senão ficam com aviso', async () => {
+  const projeto = tmp();
+  try {
+    const xml = fixture('medicao_contrato');
+    const dirRec = join(projeto, 'workflow', '.resources');
+    const ecm = join(dirRec, 'medicao_contrato.ecm30.xml');
+    const svg = join(dirRec, 'medicao_contrato.processimage.svg');
+    // primeira importação normal: grava ECM30 e SVG
+    await importarEcm30(xml, { importador: 'fluiggers', projeto, executar: semJava });
+    assert.ok(existsSync(ecm) && existsSync(svg));
+    // a CLI de verdade, com o portão de ida e volta marcado como "aviso" (processo sem evento final)
+    const comAviso = async (arquivo, args, opcoes) => {
+      const r = await executarPadrao(arquivo, args, opcoes);
+      const j = JSON.parse(r.stdout);
+      j.gates.roundTrip = 'aviso';
+      return { stdout: JSON.stringify(j), stderr: '' };
+    };
+    // mesmo ECM30: o .process não muda; ECM30 e SVG ficam, avisando que são de uma geração anterior
+    const igual = await importarEcm30(xml, { importador: 'fluiggers', projeto, executar: semJava, _executarTs: comAviso });
+    assert.equal(igual.process.alterado, false);
+    assert.equal(igual.ecm30, null);
+    assert.equal(igual.svg, null);
+    assert.ok(existsSync(ecm) && existsSync(svg));
+    assert.match(igual.avisos.find((a) => a.codigo === 'W_RECURSOS_ANTERIORES_MANTIDOS').mensagem, /medicao_contrato\.ecm30\.xml e medicao_contrato\.processimage\.svg/);
+    // ECM30 com outro nome de atividade: o .process muda; os anteriores não correspondem e vão para .backups
+    const mudado = xml.replace('<stateName>Solicitar Medição</stateName>', '<stateName>Solicitar Medição Nova</stateName>');
+    const r = await importarEcm30(mudado, { importador: 'fluiggers', projeto, sobrescrever: true, executar: semJava, _executarTs: comAviso, agora: () => new Date(0) });
+    assert.equal(r.process.alterado, true);
+    assert.equal(r.ecm30, null);
+    assert.ok(!existsSync(ecm) && !existsSync(svg), 'nenhum ECM30 ou SVG de outro .process fica no projeto');
+    assert.ok(r.avisos.some((a) => a.codigo === 'W_RECURSOS_ANTERIORES_REMOVIDOS'), r.avisos.map((a) => a.codigo).join(','));
+    for (const nome of ['medicao_contrato.ecm30.xml', 'medicao_contrato.processimage.svg']) {
+      assert.ok(existsSync(join(dirRec, '.backups', `${nome}.1970-01-01T00-00-00-000Z.bak`)), nome);
+    }
+  } finally {
+    limpar(projeto);
+  }
+});
+
+test('Studio que cai (timeout, ambiente, exceção comum) não é recusa: grava o TS com W_IMPORTADOR_STUDIO_FALHOU, sem divergência', async () => {
+  const c = await cacheFalso();
+  try {
+    const xml = fixture('medicao_contrato');
+    const ts = await saidaTs(xml);
+    const registro = join(c.cache, 'registro.jsonl');
+    const base = { cache: c.cache, _tabela: c._tabela, _tabelaImportador: c._tabelaImportador, plataforma: 'darwin', javaImportador: '/falso/x64/bin/java', java: '/falso/bin/java', registro };
+    for (const falhar of ['timeout', true]) {
+      const r = await importarEcm30(xml, { ...base, executar: javaFalso({ processo: ts.texto, falhar }).executar });
+      assert.equal(r.gravado, 'fluiggers');
+      assert.equal(r.comparacao.igual, null);
+      assert.deepEqual(r.comparacao.diferencas, []);
+      assert.ok(r.comparacao.studioFalhou);
+      assert.ok(r.avisos.some((a) => a.codigo === 'W_IMPORTADOR_STUDIO_FALHOU'));
+      assert.ok(!r.avisos.some((a) => a.codigo === 'W_IMPORTADOR_DIVERGE'));
+    }
+    // exceção que não é ErroFluxo dentro do Studio (aqui, o Java devolve nada ao ler a arquitetura)
+    const { executar } = javaFalso({ processo: ts.texto });
+    const quebrado = async (arquivo, args, opcoes) => (args[0] === '-XshowSettings:properties' ? null : executar(arquivo, args, opcoes));
+    const r = await importarEcm30(xml, { ...base, executar: quebrado });
+    assert.equal(r.gravado, 'fluiggers');
+    assert.equal(r.comparacao.igual, null);
+    assert.ok(r.avisos.some((a) => a.codigo === 'W_IMPORTADOR_STUDIO_FALHOU'), r.avisos.map((a) => a.codigo).join(','));
+    const linhas = lerRegistro(registro);
+    assert.equal(linhas.length, 3);
+    for (const l of linhas) {
+      assert.equal(l.igual, null, 'queda do Studio não conta como divergência no registro');
+      assert.deepEqual(l.categorias, []);
+      assert.equal(l.codigos.studio, 'E_IMPORTADOR_STUDIO_FALHOU');
+      assert.equal(l.gravado, 'fluiggers');
+    }
+    // classificação
+    assert.equal(studioRecusou({ code: 1, stderr: 'Exception in thread "main" java.lang.NullPointerException' }), true);
+    assert.equal(studioRecusou({ code: 1, stderr: 'Exception in thread "main" java.lang.OutOfMemoryError: heap' }), false);
+    assert.equal(studioRecusou({ code: 1, stderr: 'Exception in thread "main" java.lang.ClassNotFoundException: x' }), false);
+    assert.equal(studioRecusou({ code: 1, stderr: 'nada' }), false);
+    assert.equal(studioRecusou({ code: null, killed: true, signal: 'SIGTERM', stderr: 'Exception in thread "main" java.lang.NullPointerException' }), false);
+    assert.equal(studioRecusou({ code: 'ENOENT' }), false);
+  } finally {
+    limpar(c.cache);
+  }
+});
+
+test('comparar com os dois importadores falhando: recusa dos dois lança o do Studio; Studio caído lança o do TS', async () => {
+  const c = await cacheFalso();
+  try {
+    const xml = fixture('medicao_contrato');
+    const registro = join(c.cache, 'registro.jsonl');
+    const base = { cache: c.cache, _tabela: c._tabela, _tabelaImportador: c._tabelaImportador, plataforma: 'darwin', javaImportador: '/falso/x64/bin/java', java: '/falso/bin/java', registro };
+    const recusaTs = async () => ({ stdout: '{"ok":false,"error":"números perdidos","code":"E_IMPORTADOR_IDS"}' });
+    await rejeita(importarEcm30(xml, { ...base, _executarTs: recusaTs, executar: javaFalso({ processo: 'x', falhar: 'recusa' }).executar }), 'E_IMPORTADOR_FALHOU', /recusou o ECM30/);
+    await rejeita(importarEcm30(xml, { ...base, _executarTs: recusaTs, executar: javaFalso({ processo: 'x', falhar: 'timeout' }).executar }), 'E_IMPORTADOR_IDS');
+    const [recusam, caiu] = lerRegistro(registro);
+    assert.equal(recusam.igual, false);
+    assert.deepEqual(recusam.categorias, ['erro']);
+    assert.deepEqual(recusam.codigos, { fluiggers: 'E_IMPORTADOR_IDS', studio: 'E_IMPORTADOR_FALHOU' });
+    assert.equal(recusam.gravado, null);
+    assert.equal(caiu.igual, null);
+    assert.deepEqual(caiu.categorias, []);
+    assert.deepEqual(caiu.codigos, { fluiggers: 'E_IMPORTADOR_IDS', studio: 'E_IMPORTADOR_STUDIO_FALHOU' });
+  } finally {
+    limpar(c.cache);
+  }
+});
+
+test('comparador: formId ausente (undefined, null, vazio) conta como igual; número e texto do mesmo número também', async () => {
+  const { texto } = await saidaTs(fixture('rpa'));
+  const lado = (formId) => ({ process: texto, scripts: [], literais: [], formId });
+  for (const [a, b] of [[undefined, null], ['', null], [undefined, ''], [3, '3']]) {
+    assert.equal(compararImportacoes({ studio: lado(a), ts: lado(b), ecm30: null }).igual, true, `${a} × ${b}`);
+  }
+  assert.equal(compararImportacoes({ studio: lado(null), ts: lado(3), ecm30: null }).diferencas[0].categoria, 'formId');
 });

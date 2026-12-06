@@ -412,7 +412,9 @@ próximo número livre. `fluig_flow_import` tem dois importadores que mantêm os
 - **`oficial`:** o importador do próprio Studio, pela ponte Java de `src/flow/ponte-importador/`;
 - **`comparar` (padrão durante o período de comparação):** roda os dois sobre o mesmo ECM30 e compara.
   Grava o resultado do **Studio**, para a importação nunca ficar pior do que antes. Sem o Studio no cache ou
-  sem Java x64, grava o do TS com o aviso `W_IMPORTADOR_SEM_GABARITO`. Ao fim do período, o padrão passa a ser
+  sem Java x64, grava o do TS com o aviso `W_IMPORTADOR_SEM_GABARITO`. Se o Studio cair sem julgar o ECM30
+  (timeout de 120 s, erro da JVM ou de classe, saída sem resultado), grava o do TS com
+  `W_IMPORTADOR_STUDIO_FALHOU`, que não conta como divergência. Ao fim do período, o padrão passa a ser
   `fluiggers`.
 
 ```
@@ -430,7 +432,9 @@ que exporta o ECM30 do servidor (só leitura). O fluxo para nova versão fica: `
     de um `HashMap`, que muda a cada execução;
   - `scripts`, `literais` e `formId`: iguais byte a byte;
   - `ecm30`: o gerador TS regenera o mesmo ECM30 dos dois `.process`;
-  - `erro`: um dos dois recusou o ECM30. Se o Studio recusar e o TS importar, grava o do TS.
+  - `erro`: um dos dois recusou o ECM30. Se o Studio recusar e o TS importar, grava o do TS. Recusa do Studio é
+    uma exceção do importador ao ler o ECM30 (`E_IMPORTADOR_FALHOU`); queda do Studio é
+    `E_IMPORTADOR_STUDIO_FALHOU` e não entra aqui.
 
   `bytesIguais` só é relatado: o `.process` do Studio muda de ordem entre execuções. Havendo diferença, o
   aviso `W_IMPORTADOR_DIVERGE` resume, e os dois `.process` e o `diferencas.json` ficam em
@@ -447,6 +451,10 @@ que exporta o ECM30 do servidor (só leitura). O fluxo para nova versão fica: `
 - **processId com acento:** o renderizador de SVG do vendor 3.0.1 recusa esse processId. A importação grava o
   `.process`, os scripts e o ECM30 com o aviso `W_SVG_FALHOU`, sem SVG. `regenerar` e `fluig_flow_deploy` ainda
   recusam esse processo.
+- **ECM30 e SVG nunca de outro `.process`:** sem SVG novo, o SVG anterior do projeto vai para
+  `workflow/.resources/.backups/` (`W_SVG_ANTERIOR_REMOVIDO`). Processo sem evento final no TS não tem ECM30 nem
+  SVG: com o `.process` trocado, os anteriores vão para `.backups` (`W_RECURSOS_ANTERIORES_REMOVIDOS`); com o
+  `.process` igual ao do projeto, ficam, com `W_RECURSOS_ANTERIORES_MANTIDOS`.
 - **Nome de evento perigoso:** um `eventId` do ECM30 com `/`, `\`, `..`, caractere de controle ou proibido no
   Windows vira nome de arquivo de script. Por isso ele recusa a importação antes de qualquer importador rodar,
   nos três modos (`E_IMPORTADOR_NOME_INVALIDO`).

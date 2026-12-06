@@ -29,7 +29,7 @@ export async function cacheFalso() {
 export const SETTINGS = (arch) => `Property settings:\n    os.arch = ${arch}\n\nopenjdk version "11.0.31" 2026-04-21\n`;
 
 /**
- * Java falso. ImportadorBridge: grava o .process e os scripts em <pastaSaida>/workflow e imprime o eco do
+ * Java falso (falhar: true | 'recusa' | 'timeout'). ImportadorBridge: grava o .process e os scripts em <pastaSaida>/workflow e imprime o eco do
  * decoder + o JSON. Ecm30Bridge: grava o ECM30 falso.
  */
 export function javaFalso({ processo, scripts = { 'proc_x.beforeStateEntry.js': 'function beforeStateEntry(s) {}\n' }, literais = {}, json = {}, stdout, arquitetura = 'x86_64', falhar = false, ecm30Saida } = {}) {
@@ -40,7 +40,13 @@ export function javaFalso({ processo, scripts = { 'proc_x.beforeStateEntry.js': 
     if (args[0] === '-XshowSettings:properties') return { stdout: '', stderr: SETTINGS(arquitetura) };
     if (args[0] === '-version') return { stdout: '', stderr: 'openjdk version "21"' };
     if (args.includes('ImportadorBridge')) {
-      if (falhar) throw Object.assign(new Error('Command failed: java'), { stderr: 'Exception in thread "main" java.lang.NoClassDefFoundError: org/eclipse/swt/Boom' });
+      // falhar: true = erro de classe (ambiente); 'recusa' = exceção do importador ao ler o ECM30 (conteúdo);
+      // 'timeout' = processo morto pelo limite do execFile
+      if (falhar === 'recusa') {
+        throw Object.assign(new Error('Command failed: java'), { code: 1, stderr: 'Exception in thread "main" java.lang.NullPointerException\n\tat com.totvs.Importer.read' });
+      }
+      if (falhar === 'timeout') throw Object.assign(new Error('Command failed: java'), { killed: true, signal: 'SIGTERM', code: null, stderr: '' });
+      if (falhar) throw Object.assign(new Error('Command failed: java'), { code: 1, stderr: 'Exception in thread "main" java.lang.NoClassDefFoundError: org/eclipse/swt/Boom' });
       const i = args.indexOf('ImportadorBridge');
       const [entrada, pasta, id] = args.slice(i + 1);
       entradaRecebida = readFileSync(entrada, 'utf8');
