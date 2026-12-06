@@ -1,12 +1,12 @@
 // vendor/fluiggers-fork: gerador de ECM30 sem Java (src/flow/fluiggers-fork.js) e a CLI fluig-bpmn (fluig-mcp bpmn).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync, cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { carregarGeradorEcm30, caminhoCliBpmn, caminhoCliImportador, COMMIT_IMPORTADOR, DIR_VENDOR_FORK, HASHES_VENDOR_FORK, VERSAO_GERADOR } from '../src/flow/fluiggers-fork.js';
+import { carregarGeradorEcm30, caminhoCliBpmn, caminhoCliImportador, COMMIT_FORK, DIR_VENDOR_FORK, HASHES_VENDOR_FORK, VERSAO_GERADOR } from '../src/flow/fluiggers-fork.js';
 import { executarBpmn } from '../src/flow/cli-fluxo.js';
 import { montarProcessoSintetico } from './_process-sintetico.js';
 
@@ -38,7 +38,7 @@ test('gerador do fork: ECM30 nas duas versões-alvo, sem Java', () => {
   }
 });
 
-test('vendor adulterado é recusado antes de executar (ecm30.cjs, fluig-bpmn.cjs e fluig-bpmn-import.cjs)', () => {
+test('vendor adulterado é recusado antes de executar (ecm30.cjs e fluig-bpmn.cjs, nos dois caminhos da CLI)', () => {
   const dir = tmp();
   try {
     cpSync(DIR_VENDOR_FORK, dir, { recursive: true });
@@ -46,8 +46,7 @@ test('vendor adulterado é recusado antes de executar (ecm30.cjs, fluig-bpmn.cjs
     assert.throws(() => carregarGeradorEcm30({ dir }), /ecm30\.cjs não confere/);
     appendFileSync(join(dir, 'fluig-bpmn.cjs'), '\n// adulterado\n');
     assert.throws(() => caminhoCliBpmn({ dir }), /fluig-bpmn\.cjs não confere/);
-    appendFileSync(join(dir, 'fluig-bpmn-import.cjs'), '\n// adulterado\n');
-    assert.throws(() => caminhoCliImportador({ dir }), /fluig-bpmn-import\.cjs não confere/);
+    assert.throws(() => caminhoCliImportador({ dir }), /fluig-bpmn\.cjs não confere/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -79,15 +78,15 @@ test('executarBpmn: falha ao iniciar o processo vira código 1 com mensagem', ()
   assert.match(mensagens[0], /sem node/);
 });
 
-test('CLI do importador (fluig-bpmn-import.cjs): commit fixado, conferida e com o comando import', () => {
-  assert.equal(COMMIT_IMPORTADOR, '1b2dd2e');
-  assert.ok(HASHES_VENDOR_FORK['fluig-bpmn-import.cjs']);
+test('uma CLI só (tag importador-v1): a de edição também importa; não há mais fluig-bpmn-import.cjs', () => {
+  assert.equal(COMMIT_FORK, 'd113201');
+  assert.equal(HASHES_VENDOR_FORK['fluig-bpmn-import.cjs'], undefined);
+  assert.ok(!existsSync(join(DIR_VENDOR_FORK, 'fluig-bpmn-import.cjs')));
   const cli = caminhoCliImportador();
   const r = spawnSync(process.execPath, [cli, 'import', fileURLToPath(new URL('./fixtures/flow/rpa.ecm30.xml', import.meta.url)), '--fluig-version', '1.8.2', '--server-id', 'x'], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   const j = JSON.parse(r.stdout);
   assert.equal(j.ok, true);
   assert.deepEqual(j.gates, { process: 'ok', ids: 'ok', roundTrip: 'ok' });
-  // a CLI de edição continua a do COMMIT_FORK (com o fluxo automático paralelo), distinta da do importador
-  assert.notEqual(caminhoCliBpmn(), cli);
+  assert.equal(caminhoCliBpmn(), cli);
 });

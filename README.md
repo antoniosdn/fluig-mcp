@@ -327,7 +327,8 @@ fluig-mcp regenerar <arquivo.process> [1.8.2|2.0] [--oficial | --proprio] [--nao
 
 - **Padrão (`auto` = `fluiggers`):** o ECM30 sai de `generateEcm30`, o gerador TypeScript da extensão Fluiggers,
   recortado do build do fork [antoniosdn/fluig-vscode-extension](https://github.com/antoniosdn/fluig-vscode-extension)
-  (commit e hashes em `vendor/fluiggers-fork/PROCEDENCIA.md`; regenerar com `scripts/vendor-fluiggers-fork.mjs`).
+  (tag, commit e hashes em `vendor/fluiggers-fork/PROCEDENCIA.md`; regenerar ou conferir com
+  `node scripts/vendor-fluiggers-fork.mjs --tag importador-v1 [--conferir]`, que clona e compila a tag numa pasta fixa).
   O fork traz as correções de [fluiggers/fluig-vscode-extension#103](https://github.com/fluiggers/fluig-vscode-extension/pull/103)
   (`accessLevel` `NaN`, `bpmnVersion` e `selectColleague` divergentes do Studio); quando elas saírem numa versão
   oficial, o vendor passa a vir dela. Os scripts de `workflow/scripts` entram como eventos. Avisos do gerador
@@ -405,8 +406,8 @@ dele. O "importar processo" do Studio mantém, porque monta o id com o número d
 do próprio mcp-fluig, ECM30 → spec v1 → `.process` montado pelo vendor, porque o vendor só cria elemento com o
 próximo número livre. `fluig_flow_import` tem dois importadores que mantêm os números:
 
-- **`fluiggers`:** o importador em TypeScript do fork da extensão (`fluig-bpmn import`, commit `1b2dd2e`, em
-  `vendor/fluiggers-fork/fluig-bpmn-import.cjs`). Não usa Java, Studio nem Eclipse e roda em qualquer sistema,
+- **`fluiggers`:** o importador em TypeScript do fork da extensão (comando `import` da mesma CLI
+  `vendor/fluiggers-fork/fluig-bpmn.cjs` da edição, tag `importador-v1` do fork). Não usa Java, Studio nem Eclipse e roda em qualquer sistema,
   inclusive Linux. O modelo, os scripts e os literais saem iguais aos do Studio. O desenho também, a 0 px, nos
   corpus locais de validação, nas versões 1.8.2 e 2.0;
 - **`oficial`:** o importador do próprio Studio, pela ponte Java de `src/flow/ponte-importador/`;

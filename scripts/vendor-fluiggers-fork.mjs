@@ -1,33 +1,32 @@
 #!/usr/bin/env node
-// Gera vendor/fluiggers-fork/ a partir do build do fork antoniosdn/fluig-vscode-extension (MIT):
+// Gera vendor/fluiggers-fork/ a partir do build de uma tag pública do fork antoniosdn/fluig-vscode-extension (MIT):
 //   - ecm30.cjs: recorte de dist/extension.js com o gerador de ECM30 (generateEcm30) e o leitor de eventos
 //     (readEcm30Events), em TypeScript compilado, sem Java nem Fluig Studio;
-//   - fluig-bpmn.cjs: a CLI fluig-bpmn inteira (dist/fluig-bpmn.js; .cjs porque este pacote é ESM);
-//   - fluig-bpmn-import.cjs: a CLI fluig-bpmn do commit do importador ECM30 → .process (branch feat/importador-ecm30),
-//     usada só para `fluig-bpmn import`. É outra branch, que ainda não tem a correção do fluxo automático paralelo
-//     (f394d27): por isso fica num arquivo à parte e a CLI de edição continua a do COMMIT.
-// Só LÊ texto: nunca executa nem importa o código da extensão.
-//   node scripts/vendor-fluiggers-fork.mjs <pasta do fork no COMMIT, compilada com `npm run package`> \
-//        --importador <pasta do fork no COMMIT_IMPORTADOR, compilada> [--conferir]
+//   - fluig-bpmn.cjs: a CLI fluig-bpmn inteira (dist/fluig-bpmn.js; .cjs porque este pacote é ESM), com os comandos
+//     de edição e o `import` (ECM30 do servidor → .process);
+//   - runtime/bpmn/creation-template.process.gz.b64: o modelo visual que a CLI usa para criar elementos.
+// Build reprodutível: clona a tag de REPO numa pasta FIXA (PASTA_BUILD), roda `npm ci` e `npm run package` e confere
+// os SHA-256 de ORIGEM. A pasta é sempre a mesma porque os ids de módulo do webpack dependem do caminho.
+// O script roda o build do fork (npm ci + webpack), mas nunca importa nem executa o código gerado: só lê o texto.
+//   node scripts/vendor-fluiggers-fork.mjs --tag importador-v1 [--conferir] [--sem-build]
+//     --sem-build: usa o build que já está em PASTA_BUILD (confere que o HEAD dela é o commit da tag).
 import { createHash } from 'node:crypto';
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 
-// Commit do fork (branch feat/fluxo-automatico-paralelo, sobre o a866d44 do PR fluiggers/fluig-vscode-extension#103) e os
-// hashes do build de produção dele (`npm run package`, reprodutível).
-export const COMMIT = 'f394d27';
-// Commit do importador (branch local feat/importador-ecm30, sobre o a866d44; não enviada ao GitHub).
-export const COMMIT_IMPORTADOR = '1b2dd2e';
-const ORIGEM_IMPORTADOR = {
-  'dist/fluig-bpmn.js': 'd7e805c1969dac74e0272e43fedf51ea0493572d73b5936eed551ae5a7d9de21',
-};
+export const REPO = 'https://github.com/antoniosdn/fluig-vscode-extension.git';
+// Tag anotada pública e o commit para o qual aponta (merge da feat/fluxo-automatico-paralelo, f394d27, na
+// feat/importador-ecm30, sobre o a866d44 do PR fluiggers/fluig-vscode-extension#103).
+export const TAG = 'importador-v1';
+export const COMMIT = 'd113201';
+export const PASTA_BUILD = '/tmp/fluiggers-fork-build';
 const DESTINO = join(dirname(fileURLToPath(import.meta.url)), '..', 'vendor', 'fluiggers-fork');
 const ORIGEM = {
   'dist/extension.js': '4983318905b740fc53990c63b8b40eab4de106264b3126c8f0fda81c674c33c1',
-  'dist/fluig-bpmn.js': 'e2ab797298433c418f159363f22ed7262206aefb2c4c109b49284893ea826398',
-  // Modelo visual que a CLI usa para criar elementos (procura em runtime/bpmn a partir do próprio diretório).
+  'dist/fluig-bpmn.js': '993f8f02a6db633a57b7de165557eaaa03e4abfdb6d71b8e52f48f0e8c2694d3',
   'runtime/bpmn/creation-template.process.gz.b64': '14ded7b88e745e70c877c6fab0ecc9c4076cb55aa80a4ae8e1ac4c025fe2e9c6',
   LICENSE: null, // conferido pelo texto (MIT, Bruno Gasparetto), não por hash
 };
@@ -35,42 +34,44 @@ const ORIGEM = {
 const RAIZES = { generateEcm30: /\.generateEcm30=/, readEcm30Events: /\.readEcm30Events=/ };
 const EXTERNOS_PERMITIDOS = new Set(['node:path', 'node:fs']);
 const CABECALHO =
-  `/*! Recorte de fluig-vscode-extension (fork antoniosdn, commit ${COMMIT}), dist/extension.js. MIT, Copyright (c) 2020 Bruno Gasparetto (ver LICENSE.txt). Gerado por scripts/vendor-fluiggers-fork.mjs; não editar. */\n`;
+  `/*! Recorte de fluig-vscode-extension (fork antoniosdn, tag ${TAG}, commit ${COMMIT}), dist/extension.js. MIT, Copyright (c) 2020 Bruno Gasparetto (ver LICENSE.txt). Gerado por scripts/vendor-fluiggers-fork.mjs; não editar. */\n`;
 
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 const falhar = (msg) => {
   console.error(`ERRO: ${msg}`);
   process.exit(1);
 };
+const rodar = (cmd, argv, cwd) => execFileSync(cmd, argv, { cwd, stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8' });
 
 const args = process.argv.slice(2);
 const conferir = args.includes('--conferir');
-const iImp = args.indexOf('--importador');
-const pastaImportador = iImp >= 0 ? args[iImp + 1] : null;
-const pasta = args.find((a, i) => !a.startsWith('--') && i !== iImp + 1);
-if (!pasta || !pastaImportador) {
-  falhar('uso: node scripts/vendor-fluiggers-fork.mjs <pasta do fork compilada> --importador <pasta do fork no commit do importador, compilada> [--conferir]');
+const semBuild = args.includes('--sem-build');
+const iTag = args.indexOf('--tag');
+const tag = iTag >= 0 ? args[iTag + 1] : null;
+if (!tag) falhar('uso: node scripts/vendor-fluiggers-fork.mjs --tag <tag do fork> [--conferir] [--sem-build]');
+if (tag !== TAG) falhar(`a tag fixada é ${TAG}; para outra, atualize TAG, COMMIT e ORIGEM neste script`);
+
+if (!semBuild) {
+  rmSync(PASTA_BUILD, { recursive: true, force: true });
+  rodar('git', ['clone', '--quiet', '--depth', '1', '--branch', tag, REPO, PASTA_BUILD]);
+  rodar('npm', ['ci', '--no-audit', '--no-fund'], PASTA_BUILD);
+  rodar('npm', ['run', 'package'], PASTA_BUILD);
 }
+const head = rodar('git', ['rev-parse', '--short=7', 'HEAD'], PASTA_BUILD).trim();
+if (head !== COMMIT) falhar(`${PASTA_BUILD} está em ${head}, esperado ${COMMIT} (tag ${TAG})`);
+const pasta = PASTA_BUILD;
 
 const bytes = {};
 for (const [rel, esperado] of Object.entries(ORIGEM)) {
   bytes[rel] = readFileSync(join(pasta, rel));
   if (esperado && sha(bytes[rel]) !== esperado) {
-    falhar(`${rel}: SHA-256 ${sha(bytes[rel])}, esperado ${esperado}. Compile o commit ${COMMIT} do fork com \`npm run package\`.`);
+    falhar(`${rel}: SHA-256 ${sha(bytes[rel])}, esperado ${esperado}. O build da tag ${TAG} em ${PASTA_BUILD} não reproduziu.`);
   }
 }
-const bytesImportador = {};
-for (const [rel, esperado] of Object.entries(ORIGEM_IMPORTADOR)) {
-  bytesImportador[rel] = readFileSync(join(pastaImportador, rel));
-  if (sha(bytesImportador[rel]) !== esperado) {
-    falhar(`${rel} (importador): SHA-256 ${sha(bytesImportador[rel])}, esperado ${esperado}. Compile o commit ${COMMIT_IMPORTADOR} do fork com \`npm run package\`.`);
-  }
-}
-if (!readFileSync(join(pastaImportador, 'LICENSE')).equals(bytes.LICENSE)) falhar('LICENSE do commit do importador difere da do COMMIT');
-const cliImportador = bytesImportador['dist/fluig-bpmn.js'].toString('utf8');
-if (!cliImportador.includes('importCommand') || !cliImportador.includes('E_IMPORTADOR_IDS')) falhar('a CLI do commit do importador não tem o comando import');
-for (const r of cliImportador.matchAll(/require\("([^"]*)"\)/g)) {
-  if (!r[1].startsWith('node:')) falhar(`fluig-bpmn-import: require("${r[1]}") fora dos módulos node:`);
+const cli = bytes['dist/fluig-bpmn.js'].toString('utf8');
+if (!cli.includes('importCommand') || !cli.includes('E_IMPORTADOR_IDS')) falhar('a CLI do fork não tem o comando import');
+for (const r of cli.matchAll(/require\("([^"]*)"\)/g)) {
+  if (!r[1].startsWith('node:')) falhar(`fluig-bpmn: require("${r[1]}") fora dos módulos node:`);
 }
 
 const licenca = bytes.LICENSE.toString('utf8');
@@ -135,12 +136,26 @@ try {
 
 const procedencia = `# Procedência do vendor \`fluiggers-fork\`
 
-Recorte do build do fork **antoniosdn/fluig-vscode-extension**, commit \`${COMMIT}\` (branch
-\`feat/fluxo-automatico-paralelo\`, sobre o \`a866d44\` do PR https://github.com/fluiggers/fluig-vscode-extension/pull/103; aceita fluxo manual e automático por prazo entre os mesmos elementos), licença MIT,
-© 2020 Bruno Gasparetto (ver \`LICENSE.txt\`). Build: \`npm run package\` (webpack, modo produção), reprodutível.
+Recorte do build do fork **antoniosdn/fluig-vscode-extension** (${REPO}), tag anotada pública \`${TAG}\`,
+commit \`${COMMIT}\`. É o merge da \`feat/fluxo-automatico-paralelo\` (\`f394d27\`: fluxo manual e automático por
+prazo entre os mesmos elementos) na \`feat/importador-ecm30\` (importador ECM30 → \`.process\`), sobre o \`a866d44\`
+do PR https://github.com/fluiggers/fluig-vscode-extension/pull/103. Licença MIT, © 2020 Bruno Gasparetto (ver
+\`LICENSE.txt\`).
 
-Usado para o ECM30 sem Java nem Fluig Studio e para a CLI \`fluig-bpmn\`. Quando a correção sair numa versão
-oficial da extensão, troque este vendor pelo da versão oficial.
+Todas as peças saem desse único commit. Usado para o ECM30 sem Java nem Fluig Studio e para a CLI \`fluig-bpmn\`
+(edição e importação). Quando as correções saírem numa versão oficial da extensão, troque este vendor pelo dela.
+
+## Build reprodutível
+
+Clone limpo da tag na pasta fixa \`${PASTA_BUILD}\`, \`npm ci\` e \`npm run package\` (webpack, modo produção). A
+pasta é fixa porque os ids de módulo do webpack dependem do caminho: o mesmo commit compilado em outra pasta dá
+outro hash. Dois builds seguidos nessa pasta dão os mesmos SHA-256. Para reproduzir e conferir:
+
+\`\`\`
+node scripts/vendor-fluiggers-fork.mjs --tag ${TAG} --conferir
+\`\`\`
+
+Sem \`--conferir\`, regrava o vendor. Com \`--sem-build\`, usa o build que já está na pasta.
 
 ## Arquivos de origem
 
@@ -148,7 +163,7 @@ oficial da extensão, troque este vendor pelo da versão oficial.
 |---|---|
 | \`dist/extension.js\` | \`${ORIGEM['dist/extension.js']}\` |
 | \`dist/fluig-bpmn.js\` | \`${ORIGEM['dist/fluig-bpmn.js']}\` |
-| \`dist/fluig-bpmn.js\` do commit \`${COMMIT_IMPORTADOR}\` (importador) | \`${ORIGEM_IMPORTADOR['dist/fluig-bpmn.js']}\` |
+| \`runtime/bpmn/creation-template.process.gz.b64\` | \`${ORIGEM['runtime/bpmn/creation-template.process.gz.b64']}\` |
 
 ## Recorte \`ecm30.cjs\`
 
@@ -158,18 +173,10 @@ Nenhum usa \`vscode\`. Cada módulo é o texto exato do bundle.
 
 ## \`fluig-bpmn.cjs\`
 
-Cópia byte a byte de \`dist/fluig-bpmn.js\`, com extensão .cjs (este pacote é ESM). Externos: só módulos \`node:\` do próprio Node.
-
-## \`fluig-bpmn-import.cjs\`
-
-Cópia byte a byte de \`dist/fluig-bpmn.js\` do commit \`${COMMIT_IMPORTADOR}\` do mesmo fork, branch
-\`feat/importador-ecm30\` (sobre o \`a866d44\`). **Essa branch é local: não foi enviada ao GitHub.** Para
-reproduzir o build é preciso o clone local do fork com ela, na pasta \`~/DESENV/fluig-vscode-extension-importador\`:
-os ids de módulo do webpack dependem do caminho, e o mesmo commit compilado em outra pasta dá outro hash (mesmo
-tamanho, ±12 bytes). Traz o comando \`fluig-bpmn import\` (ECM30 do servidor →
-\`.process\`, scripts e literais com os números do servidor, como o importador do Studio, sem Java), usado só pelo
-\`importarEcm30\` (\`src/flow/importar.js\`). Fica à parte porque essa branch não tem o \`${COMMIT}\`: a CLI de edição
-continua sendo \`fluig-bpmn.cjs\`. O gerador de ECM30 (\`src/core/ecm30/generate.ts\`) é o mesmo nos dois commits.
+Cópia byte a byte de \`dist/fluig-bpmn.js\`, com extensão .cjs (este pacote é ESM). Externos: só módulos \`node:\` do
+próprio Node. Serve à edição (\`fluig-mcp bpmn\`) e ao \`importarEcm30\` (\`fluig-bpmn import\`, em
+\`src/flow/importar.js\`): até o commit \`1b2dd2e\` o importador vinha de um \`fluig-bpmn-import.cjs\` à parte,
+porque a branch dele ainda não tinha o \`f394d27\`.
 
 ## \`runtime/bpmn/creation-template.process.gz.b64\`
 
@@ -181,7 +188,6 @@ const saida = {
   'LICENSE.txt': bytes.LICENSE,
   'ecm30.cjs': Buffer.from(ecm30Cjs, 'utf8'),
   'fluig-bpmn.cjs': bytes['dist/fluig-bpmn.js'],
-  'fluig-bpmn-import.cjs': bytesImportador['dist/fluig-bpmn.js'],
   'runtime/bpmn/creation-template.process.gz.b64': bytes['runtime/bpmn/creation-template.process.gz.b64'],
   'PROCEDENCIA.md': Buffer.from(procedencia, 'utf8'),
 };
@@ -201,7 +207,7 @@ if (conferir) {
     }
   }
   if (!ok) process.exit(1);
-  console.log('vendor confere com o build do fork');
+  console.log(`vendor confere com o build da tag ${TAG} (${COMMIT})`);
 } else {
   mkdirSync(DESTINO, { recursive: true });
   for (const [nome, conteudo] of Object.entries(saida)) {
@@ -209,5 +215,5 @@ if (conferir) {
     writeFileSync(join(DESTINO, nome), conteudo);
   }
   const hashes = Object.fromEntries(Object.entries(saida).filter(([n]) => n !== 'PROCEDENCIA.md').map(([n, c]) => [n, sha(c)]));
-  console.log(JSON.stringify({ raizes, modulos: ids, hashes }, null, 2));
+  console.log(JSON.stringify({ tag: TAG, commit: COMMIT, origem: Object.fromEntries(Object.keys(ORIGEM).filter((r) => r !== 'LICENSE').map((r) => [r, sha(bytes[r])])), raizes, modulos: ids, hashes }, null, 2));
 }

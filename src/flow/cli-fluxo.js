@@ -14,7 +14,7 @@ import { gerarArtefatos } from './artefatos.js';
 import { importarEcm30, IMPORTADORES_MODO, IMPORTADOR_PADRAO } from './importar.js';
 import { readFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
-import { caminhoCliBpmn, COMMIT_IMPORTADOR } from './fluiggers-fork.js';
+import { caminhoCliBpmn, COMMIT_FORK } from './fluiggers-fork.js';
 import { isAbsolute, resolve } from 'node:path';
 
 const USO = `Uso:
@@ -186,7 +186,7 @@ export async function executarCli(argv, { saida = console.log, erro = console.er
       });
       const estado = (alterado) => (alterado ? 'gravado' : 'sem mudança');
       const studio = r.versaoStudio ? `Studio ${r.versaoStudio} (Java ${r.java.major} ${r.java.arquitetura})` : null;
-      const gravado = r.gravado === 'studio' ? studio : `TS do fork da Fluiggers (${COMMIT_IMPORTADOR}, sem Java)`;
+      const gravado = r.gravado === 'studio' ? studio : `TS do fork da Fluiggers (${COMMIT_FORK}, sem Java)`;
       saida(`importador: ${r.importador}; gravado o do ${gravado}`);
       if (r.comparacao) {
         const c = r.comparacao;

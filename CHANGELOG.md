@@ -9,9 +9,9 @@ versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
 - Importador ECM30 → `.process` em TypeScript, sem Java nem Studio: `fluig_flow_import` e `fluig-mcp importar`
   ganham `importador` (`--importador comparar|fluiggers|oficial`, ou `--oficial` / `--fluiggers`). O
-  `fluiggers` roda a CLI `fluig-bpmn import` do fork da extensão (commit `1b2dd2e`, branch local
-  `feat/importador-ecm30`, que já descarta os campos que o decoder do Studio omite no export REST v2), embutida
-  em `vendor/fluiggers-fork/fluig-bpmn-import.cjs` e conferida por SHA-256.
+  `fluiggers` roda o comando `import` da CLI `fluig-bpmn` do fork da extensão (tag `importador-v1`), a mesma
+  `vendor/fluiggers-fork/fluig-bpmn.cjs` da edição, conferida por SHA-256. Ela já descarta os campos que o
+  decoder do Studio omite no export REST v2.
   Ela é chamada sempre com `--fluig-version` e `--server-id`. Os códigos da CLI viram os do mcp-fluig:
   `E_IMPORTADOR_ECM30` → `E_ECM30_INVALIDO`, o desconhecido → `E_IMPORTADOR_FALHOU`, e o resto igual. O mapa
   `ids` é derivado do `.process`. O `oficial` é o caminho de antes, pela ponte Java.
@@ -49,6 +49,12 @@ versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
 ### Mudado
 
+- Vendor `fluiggers-fork` refeito da tag pública `importador-v1` do fork (commit `d113201`, merge da
+  `feat/fluxo-automatico-paralelo` na `feat/importador-ecm30`): o recorte do ECM30, a CLI `fluig-bpmn` e o modelo
+  visual saem desse único commit, e a CLI única serve à edição e ao `import` (sai o `fluig-bpmn-import.cjs`).
+  `scripts/vendor-fluiggers-fork.mjs --tag importador-v1 [--conferir]` clona a tag em `/tmp/fluiggers-fork-build`,
+  compila e confere os SHA-256: o build é reprodutível nessa pasta fixa. O gerador de ECM30 não muda (mesmo
+  `dist/extension.js`).
 - Vendor `fluiggers-fork` no commit `f394d27` do fork (branch `feat/fluxo-automatico-paralelo`): a CLI
   aceita um fluxo manual e um automático por prazo entre os mesmos dois elementos (`createConnection` com
   `connection.automatic: true`), como a fila de vencimento com antecipação manual. O recorte do ECM30 não muda
