@@ -9,8 +9,9 @@ versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
 - Importador ECM30 → `.process` em TypeScript, sem Java nem Studio: `fluig_flow_import` e `fluig-mcp importar`
   ganham `importador` (`--importador comparar|fluiggers|oficial`, ou `--oficial` / `--fluiggers`). O
-  `fluiggers` roda a CLI `fluig-bpmn import` do fork da extensão (commit `24315e2`, branch local
-  `feat/importador-ecm30`), embutida em `vendor/fluiggers-fork/fluig-bpmn-import.cjs` e conferida por SHA-256.
+  `fluiggers` roda a CLI `fluig-bpmn import` do fork da extensão (commit `1b2dd2e`, branch local
+  `feat/importador-ecm30`, que já descarta os campos que o decoder do Studio omite no export REST v2), embutida
+  em `vendor/fluiggers-fork/fluig-bpmn-import.cjs` e conferida por SHA-256.
   Ela é chamada sempre com `--fluig-version` e `--server-id`. Os códigos da CLI viram os do mcp-fluig:
   `E_IMPORTADOR_ECM30` → `E_ECM30_INVALIDO`, o desconhecido → `E_IMPORTADOR_FALHOU`, e o resto igual. O mapa
   `ids` é derivado do `.process`. O `oficial` é o caminho de antes, pela ponte Java.

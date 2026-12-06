@@ -80,7 +80,7 @@ test('executarBpmn: falha ao iniciar o processo vira código 1 com mensagem', ()
 });
 
 test('CLI do importador (fluig-bpmn-import.cjs): commit fixado, conferida e com o comando import', () => {
-  assert.equal(COMMIT_IMPORTADOR, '24315e2');
+  assert.equal(COMMIT_IMPORTADOR, '1b2dd2e');
   assert.ok(HASHES_VENDOR_FORK['fluig-bpmn-import.cjs']);
   const cli = caminhoCliImportador();
   const r = spawnSync(process.execPath, [cli, 'import', fileURLToPath(new URL('./fixtures/flow/rpa.ecm30.xml', import.meta.url)), '--fluig-version', '1.8.2', '--server-id', 'x'], { encoding: 'utf8' });

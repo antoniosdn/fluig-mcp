@@ -19,9 +19,9 @@ import vm from 'node:vm';
 // hashes do build de produção dele (`npm run package`, reprodutível).
 export const COMMIT = 'f394d27';
 // Commit do importador (branch local feat/importador-ecm30, sobre o a866d44; não enviada ao GitHub).
-export const COMMIT_IMPORTADOR = '24315e2';
+export const COMMIT_IMPORTADOR = '1b2dd2e';
 const ORIGEM_IMPORTADOR = {
-  'dist/fluig-bpmn.js': '22e4b5ba4fb94c9ea4ed86c1689b3d6791ba2dfd3ca3bb10ba8b7075aa8e7e9b',
+  'dist/fluig-bpmn.js': 'd7e805c1969dac74e0272e43fedf51ea0493572d73b5936eed551ae5a7d9de21',
 };
 const DESTINO = join(dirname(fileURLToPath(import.meta.url)), '..', 'vendor', 'fluiggers-fork');
 const ORIGEM = {

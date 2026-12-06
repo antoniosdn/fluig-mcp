@@ -405,7 +405,7 @@ dele. O "importar processo" do Studio mantém, porque monta o id com o número d
 do próprio mcp-fluig, ECM30 → spec v1 → `.process` montado pelo vendor, porque o vendor só cria elemento com o
 próximo número livre. `fluig_flow_import` tem dois importadores que mantêm os números:
 
-- **`fluiggers`:** o importador em TypeScript do fork da extensão (`fluig-bpmn import`, commit `24315e2`, em
+- **`fluiggers`:** o importador em TypeScript do fork da extensão (`fluig-bpmn import`, commit `1b2dd2e`, em
   `vendor/fluiggers-fork/fluig-bpmn-import.cjs`). Não usa Java, Studio nem Eclipse e roda em qualquer sistema,
   inclusive Linux. O modelo, os scripts e os literais saem iguais aos do Studio. O desenho também, a 0 px, nos
   corpus locais de validação, nas versões 1.8.2 e 2.0;

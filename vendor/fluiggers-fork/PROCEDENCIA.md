@@ -13,7 +13,7 @@ oficial da extensão, troque este vendor pelo da versão oficial.
 |---|---|
 | `dist/extension.js` | `4983318905b740fc53990c63b8b40eab4de106264b3126c8f0fda81c674c33c1` |
 | `dist/fluig-bpmn.js` | `e2ab797298433c418f159363f22ed7262206aefb2c4c109b49284893ea826398` |
-| `dist/fluig-bpmn.js` do commit `24315e2` (importador) | `22e4b5ba4fb94c9ea4ed86c1689b3d6791ba2dfd3ca3bb10ba8b7075aa8e7e9b` |
+| `dist/fluig-bpmn.js` do commit `1b2dd2e` (importador) | `d7e805c1969dac74e0272e43fedf51ea0493572d73b5936eed551ae5a7d9de21` |
 
 ## Recorte `ecm30.cjs`
 
@@ -27,7 +27,7 @@ Cópia byte a byte de `dist/fluig-bpmn.js`, com extensão .cjs (este pacote é E
 
 ## `fluig-bpmn-import.cjs`
 
-Cópia byte a byte de `dist/fluig-bpmn.js` do commit `24315e2` do mesmo fork, branch
+Cópia byte a byte de `dist/fluig-bpmn.js` do commit `1b2dd2e` do mesmo fork, branch
 `feat/importador-ecm30` (sobre o `a866d44`). **Essa branch é local: não foi enviada ao GitHub.** Para
 reproduzir o build é preciso o clone local do fork com ela, na pasta `~/DESENV/fluig-vscode-extension-importador`:
 os ids de módulo do webpack dependem do caminho, e o mesmo commit compilado em outra pasta dá outro hash (mesmo
